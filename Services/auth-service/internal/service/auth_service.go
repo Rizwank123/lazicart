@@ -14,8 +14,8 @@ import (
 	"github.com/Rizwank123/LahziCart/auth-service/internal/models"
 	"github.com/Rizwank123/LahziCart/auth-service/internal/utils"
 	"github.com/Rizwank123/LahziCart/shared/events"
-	"github.com/Rizwank123/LahziCart/shared/session"
 	kafkabroker "github.com/Rizwank123/LahziCart/shared/messaging/kafkaBroker"
+	"github.com/Rizwank123/LahziCart/shared/session"
 	"github.com/dgrijalva/jwt-go"
 	"github.com/gofrs/uuid/v5"
 	"github.com/jackc/pgx/v5"
@@ -44,10 +44,13 @@ func (a *AuthServiceImpl) LoginUser(userAuth *models.LoginUser) (*models.LoginRe
 		return nil, err
 	}
 
+	if !res.IsActive {
+		return nil, errors.New("user is inactive")
+	}
 	if err := a.am.ComparePassword(userAuth.Password, res.Password); err != nil {
 		return nil, err
 	}
-	token, err := a.am.GenerateToken(res.ID.String(), "user")
+	token, err := a.am.GenerateToken(res.ID.String(), userRole(res.Role))
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +98,7 @@ func (a *AuthServiceImpl) LoginWithPhone(userAuth *models.OtpLogin) (*models.Log
 		return nil, errors.New("user is inactive")
 	}
 
-	token, err := a.am.GenerateToken(res.ID.String(), "user")
+	token, err := a.am.GenerateToken(res.ID.String(), userRole(res.Role))
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +171,18 @@ func (a *AuthServiceImpl) RefreshToken(refreshToken string) (*models.LoginRespon
 		return nil, errors.New("refresh token has already been used")
 	}
 
-	token, err := a.am.GenerateToken(userID, "user")
+	parsedUserID, err := uuid.FromString(userID)
+	if err != nil {
+		return nil, errors.New("invalid token subject")
+	}
+	user, err := a.ar.GetUserAuthById(context.Background(), parsedUserID)
+	if err != nil {
+		return nil, errors.New("user not found")
+	}
+	if !user.IsActive {
+		return nil, errors.New("user is inactive")
+	}
+	token, err := a.am.GenerateToken(userID, userRole(user.Role))
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +218,7 @@ func (a *AuthServiceImpl) RegisterUser(userAuth models.RegisterInput) (models.Us
 		Phone:    userAuth.Phone,
 		Password: userAuth.Password,
 		IsActive: true,
+		Role:     models.RoleUser,
 	}
 	hashedPassword, err := a.am.HashPassword(userAuth.Password)
 	if err != nil {
@@ -269,6 +284,71 @@ func (a *AuthServiceImpl) SendOtp(phone string) error {
 	log.Println("OTP sent successfully")
 	return nil
 }
+
+// UpgradeToSeller enables the marketplace seller role for an authenticated
+// account and returns a token pair that carries the new role.
+func (a *AuthServiceImpl) UpgradeToSeller(userID uuid.UUID, currentJTI string) (*models.LoginResponse, error) {
+	ctx := context.Background()
+	user, err := a.ar.GetUserAuthById(ctx, userID)
+	if err != nil {
+		return nil, errors.New("user not found")
+	}
+	if !user.IsActive {
+		return nil, errors.New("user is inactive")
+	}
+
+	role := models.RoleSeller
+	if userRole(user.Role) == models.RoleAdmin {
+		role = models.RoleAdmin
+	}
+	token, err := a.am.GenerateToken(user.ID.String(), role)
+	if err != nil {
+		return nil, err
+	}
+	if role == models.RoleSeller {
+		if err := a.ar.UpdateUserRole(ctx, userID, models.RoleSeller); err != nil {
+			return nil, err
+		}
+	}
+	if currentJTI != "" {
+		_ = a.rdc.Delete(ctx, session.AccessKey(currentJTI))
+		_ = a.rdc.Delete(ctx, session.RefreshKey(currentJTI))
+	}
+	if err := a.storeSession(ctx, token); err != nil {
+		return nil, err
+	}
+	return token, nil
+}
+
+func (a *AuthServiceImpl) storeSession(ctx context.Context, token *models.LoginResponse) error {
+	if err := a.rdc.Set(
+		ctx,
+		session.AccessKey(token.Jti),
+		token.RefreshToken,
+		time.Minute*time.Duration(a.cfg.ExpireIn),
+	); err != nil {
+		return err
+	}
+	if err := a.rdc.Set(
+		ctx,
+		session.RefreshKey(token.Jti),
+		token.RefreshToken,
+		time.Hour*24*7,
+	); err != nil {
+		return err
+	}
+	return nil
+}
+
+func userRole(role string) string {
+	switch role {
+	case models.RoleSeller, models.RoleAdmin:
+		return role
+	default:
+		return models.RoleUser
+	}
+}
+
 func (a *AuthServiceImpl) DeleteUserAuth(id uuid.UUID) error {
 	return a.ar.DeleteUserAuth(context.Background(), id)
 }

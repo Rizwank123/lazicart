@@ -119,7 +119,7 @@ func main() {
 	e.Use(sharedmw.NewRequestIDMiddleware("X-Request-ID").Inject)
 
 	handlers := handler.NewAuthHandler(authService)
-	authRouter := router.NewAuthRouter(handlers)
+	authRouter := router.NewAuthRouter(handlers, cfg.IdentitySharedSecret)
 	authRouter.RegisterRoutes(e)
 
 	e.GET("/health", func(c echo.Context) error {

@@ -37,11 +37,18 @@ export default function ProductDetailsScreen() {
   // A review that is still pending moderation is not public.
   const reviews = visibleReviews(product.review);
   const average = averageRating(product.review);
+  const salePrice = product.sale_price ?? product.price;
+  const hasDiscount = salePrice < product.price;
 
   async function addToCart(target: Product) {
     setAddError(null);
     try {
-      await add.mutateAsync({ product_id: target.id, quantity: 1, unit_price: target.price, currency: target.currency });
+      await add.mutateAsync({
+        product_id: target.id,
+        quantity: 1,
+        unit_price: target.sale_price ?? target.price,
+        currency: target.currency,
+      });
     } catch (err) {
       setAddError(getApiError(err, "Could not add the item to your cart"));
     }
@@ -65,7 +72,19 @@ export default function ProductDetailsScreen() {
           <Text variant="label">{average ? average.toFixed(1) : "New"}</Text>
         </View>
       </View>
-      <Text variant="title" style={{ color: colors.primary }}>{formatMoney(product.price, product.currency)}</Text>
+      <View style={styles.priceRow}>
+        {hasDiscount && (
+          <Text style={{ color: colors.muted, textDecorationLine: "line-through" }}>
+            {formatMoney(product.price, product.currency)}
+          </Text>
+        )}
+        <Text variant="title" style={{ color: colors.primary }}>{formatMoney(salePrice, product.currency)}</Text>
+      </View>
+      {!!product.active_offer && (
+        <Text variant="caption" style={{ color: colors.danger }}>
+          {product.active_offer.title} is active
+        </Text>
+      )}
       {!!product.description && <Text style={{ color: colors.muted }}>{product.description}</Text>}
       {Object.keys(product.attributes ?? {}).length > 0 && (
         <Card style={styles.attributes}>
@@ -117,6 +136,7 @@ const styles = StyleSheet.create({
   wish: { position: "absolute", top: 12, right: 12, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   titleRow: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
   rating: { flexDirection: "row", alignItems: "center", gap: 4 },
+  priceRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 },
   attributes: { gap: 10, marginTop: 10 },
   attrRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
   reviews: { gap: 10, marginTop: 12 },

@@ -1,0 +1,469 @@
+import { router } from "expo-router";
+import { useState } from "react";
+import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
+
+import { getApiError } from "@/api/client";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Screen } from "@/components/ui/screen";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state-view";
+import { Text } from "@/components/ui/text";
+import { useAppTheme } from "@/hooks/use-app-theme";
+import { useRequireAuth } from "@/hooks/use-require-auth";
+import { useSellerMutations, useSellerOffers, useSellerProducts, useSellerProfile } from "@/hooks/use-seller";
+import { useAuthStore } from "@/store/auth-store";
+import type { Product } from "@/types/api";
+import { formatMoney } from "@/utils/format";
+
+type SellerTab = "products" | "offers";
+type SellerForm = "none" | "product" | "offer";
+
+export default function SellerDashboardScreen() {
+  const { colors } = useAppTheme();
+  const { ready, signedIn } = useRequireAuth();
+  const role = useAuthStore((state) => state.role);
+  const profileQuery = useSellerProfile();
+  const profile = profileQuery.data;
+  const productsQuery = useSellerProducts(Boolean(profile));
+  const offersQuery = useSellerOffers(Boolean(profile));
+  const mutations = useSellerMutations();
+  const [tab, setTab] = useState<SellerTab>("products");
+  const [form, setForm] = useState<SellerForm>("none");
+  const [error, setError] = useState<string | null>(null);
+
+  const [businessName, setBusinessName] = useState("");
+  const [businessDescription, setBusinessDescription] = useState("");
+
+  const [productName, setProductName] = useState("");
+  const [productDescription, setProductDescription] = useState("");
+  const [productPrice, setProductPrice] = useState("");
+  const [productCurrency, setProductCurrency] = useState("INR");
+  const [productBrand, setProductBrand] = useState("");
+
+  const [selectedProductID, setSelectedProductID] = useState("");
+  const [offerTitle, setOfferTitle] = useState("");
+  const [discountType, setDiscountType] = useState<"percentage" | "fixed">("percentage");
+  const [discountValue, setDiscountValue] = useState("");
+  const [offerStartsAt, setOfferStartsAt] = useState(today());
+  const [offerEndsAt, setOfferEndsAt] = useState(todayAfterDays(7));
+
+  if (!ready || !signedIn) return <LoadingState label="Checking your session" />;
+  if (role !== "seller" && role !== "admin") {
+    return (
+      <Screen>
+        <Text variant="display">Seller dashboard</Text>
+        <Text style={{ color: colors.muted }}>Enable the seller role from your profile before managing products.</Text>
+        <Button title="Back to profile" variant="secondary" onPress={() => router.replace("/(tabs)/profile")} />
+      </Screen>
+    );
+  }
+  if (profileQuery.isLoading) return <LoadingState label="Opening seller dashboard" />;
+  if (profileQuery.isError) {
+    return <ErrorState body="The seller service is unavailable." onRetry={profileQuery.refetch} />;
+  }
+
+  const products = productsQuery.data ?? [];
+  const offers = offersQuery.data ?? [];
+  const activeProducts = products.filter((product) => product.is_active).length;
+
+  function selectTab(nextTab: SellerTab) {
+    setTab(nextTab);
+    setForm("none");
+    setError(null);
+  }
+
+  function cancelForm() {
+    setForm("none");
+    setError(null);
+  }
+
+  async function createProfile() {
+    setError(null);
+    try {
+      await mutations.createProfile.mutateAsync({ business_name: businessName.trim(), description: businessDescription.trim() || undefined });
+      setBusinessName("");
+      setBusinessDescription("");
+    } catch (err) {
+      setError(getApiError(err, "Could not create the seller profile"));
+    }
+  }
+
+  async function createProduct() {
+    setError(null);
+    const price = Number(productPrice);
+    if (!productName.trim() || !Number.isFinite(price) || price <= 0) {
+      setError("Enter a product name and a valid price");
+      return;
+    }
+    try {
+      await mutations.createProduct.mutateAsync({
+        name: productName.trim(),
+        description: productDescription.trim() || undefined,
+        price,
+        currency: productCurrency.trim().toUpperCase() || "INR",
+        brand: productBrand.trim() || undefined,
+      });
+      setProductName("");
+      setProductDescription("");
+      setProductPrice("");
+      setProductBrand("");
+      setForm("none");
+    } catch (err) {
+      setError(getApiError(err, "Could not add the product"));
+    }
+  }
+
+  async function createOffer() {
+    setError(null);
+    const value = Number(discountValue);
+    const product = products.find((item) => item.id === selectedProductID);
+    if (!selectedProductID || !product || !offerTitle.trim() || !Number.isFinite(value) || value <= 0) {
+      setError("Choose a product, enter an offer title, and enter a valid discount");
+      return;
+    }
+    if (discountType === "percentage" && value > 100) {
+      setError("Percentage discounts must not exceed 100");
+      return;
+    }
+    if (discountType === "fixed" && value > product.price) {
+      setError("Fixed discounts must not exceed the product price");
+      return;
+    }
+    try {
+      const startsAt = offerDate(offerStartsAt, false);
+      const endsAt = offerDate(offerEndsAt, true);
+      if (new Date(endsAt).getTime() <= new Date(startsAt).getTime()) {
+        setError("The offer end date must be after its start date");
+        return;
+      }
+      await mutations.createOffer.mutateAsync({
+        product_id: selectedProductID,
+        title: offerTitle.trim(),
+        discount_type: discountType,
+        discount_value: value,
+        starts_at: startsAt,
+        ends_at: endsAt,
+      });
+      setSelectedProductID("");
+      setOfferTitle("");
+      setDiscountValue("");
+      setForm("none");
+    } catch (err) {
+      setError(getApiError(err, "Could not add the offer"));
+    }
+  }
+
+  async function toggleProduct(product: Product, isActive: boolean) {
+    setError(null);
+    try {
+      await mutations.setProductStatus.mutateAsync({ id: product.id, isActive });
+    } catch (err) {
+      setError(getApiError(err, "Could not update the product"));
+    }
+  }
+
+  async function toggleOffer(id: string, isActive: boolean) {
+    setError(null);
+    try {
+      await mutations.setOfferStatus.mutateAsync({ id, isActive });
+    } catch (err) {
+      setError(getApiError(err, "Could not update the offer"));
+    }
+  }
+
+  function removeOffer(id: string) {
+    Alert.alert("Delete offer?", "This offer will no longer be shown to customers.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          setError(null);
+          try {
+            await mutations.deleteOffer.mutateAsync(id);
+          } catch (err) {
+            setError(getApiError(err, "Could not delete the offer"));
+          }
+        },
+      },
+    ]);
+  }
+
+  if (!profile) {
+    return (
+      <Screen>
+        <Text variant="display">Seller dashboard</Text>
+        <Text style={{ color: colors.muted }}>Create a seller profile to add products and offers.</Text>
+        <Card style={styles.form}>
+          <Input label="Business name" value={businessName} onChangeText={setBusinessName} placeholder="Your store name" />
+          <Input
+            label="Description"
+            value={businessDescription}
+            onChangeText={setBusinessDescription}
+            placeholder="What do you sell?"
+            multiline
+            style={styles.multiline}
+          />
+          {!!error && <Text variant="caption" style={{ color: colors.danger }}>{error}</Text>}
+          <Button title="Start selling" loading={mutations.createProfile.isPending} onPress={createProfile} />
+        </Card>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen>
+      <Text variant="display">Seller dashboard</Text>
+      <Text style={{ color: colors.muted }}>{profile.business_name}</Text>
+
+      <View style={styles.stats}>
+        <Stat label="Products" value={products.length} />
+        <Stat label="Active" value={activeProducts} />
+        <Stat label="Offers" value={offers.length} />
+      </View>
+
+      <View style={[styles.tabs, { backgroundColor: colors.surfaceMuted }]}>
+        <TabButton label="Products" active={tab === "products"} onPress={() => selectTab("products")} />
+        <TabButton label="Offers" active={tab === "offers"} onPress={() => selectTab("offers")} />
+      </View>
+
+      {form === "none" && (
+        <Button
+          title={tab === "products" ? "Add product" : "Add offer"}
+          style={styles.addButton}
+          onPress={() => setForm(tab === "products" ? "product" : "offer")}
+        />
+      )}
+
+      {form === "product" && (
+        <Card style={styles.form}>
+          <Text variant="subtitle">Add product</Text>
+          <Input label="Name" value={productName} onChangeText={setProductName} placeholder="Product name" />
+          <Input
+            label="Description"
+            value={productDescription}
+            onChangeText={setProductDescription}
+            placeholder="Product description"
+            multiline
+            style={styles.multiline}
+          />
+          <Input label="Price" value={productPrice} onChangeText={setProductPrice} keyboardType="decimal-pad" placeholder="0.00" />
+          <Input label="Currency" value={productCurrency} onChangeText={setProductCurrency} autoCapitalize="characters" />
+          <Input label="Brand" value={productBrand} onChangeText={setProductBrand} placeholder="Brand" />
+          {!!error && <Text variant="caption" style={{ color: colors.danger }}>{error}</Text>}
+          <Button title="Save product" loading={mutations.createProduct.isPending} onPress={createProduct} />
+          <Button title="Cancel" variant="ghost" onPress={cancelForm} />
+        </Card>
+      )}
+
+      {form === "offer" && (
+        <Card style={styles.form}>
+          <Text variant="subtitle">Add offer</Text>
+          <Text variant="caption" style={{ color: colors.muted }}>Product</Text>
+          <View style={styles.productOptions}>
+            {products.length ? (
+              products.map((product) => (
+                <Pressable
+                  key={product.id}
+                  onPress={() => setSelectedProductID(product.id)}
+                  style={[
+                    styles.productOption,
+                    {
+                      backgroundColor: selectedProductID === product.id ? colors.primary : colors.surfaceMuted,
+                    },
+                  ]}
+                >
+                  <Text variant="caption" style={{ color: selectedProductID === product.id ? "#FFFFFF" : colors.text }}>
+                    {product.name} · {product.is_active ? "Active" : "Inactive"}
+                  </Text>
+                </Pressable>
+              ))
+            ) : (
+              <Text variant="caption" style={{ color: colors.muted }}>Add a product before creating an offer.</Text>
+            )}
+          </View>
+          <Input label="Offer title" value={offerTitle} onChangeText={setOfferTitle} placeholder="Weekend sale" />
+          <Text variant="caption" style={{ color: colors.muted }}>Discount type</Text>
+          <View style={styles.discountTypes}>
+            <Pressable
+              onPress={() => setDiscountType("percentage")}
+              style={[styles.discountType, { backgroundColor: discountType === "percentage" ? colors.primary : colors.surfaceMuted }]}
+            >
+              <Text variant="caption" style={{ color: discountType === "percentage" ? "#FFFFFF" : colors.text }}>Percentage</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setDiscountType("fixed")}
+              style={[styles.discountType, { backgroundColor: discountType === "fixed" ? colors.primary : colors.surfaceMuted }]}
+            >
+              <Text variant="caption" style={{ color: discountType === "fixed" ? "#FFFFFF" : colors.text }}>Fixed amount</Text>
+            </Pressable>
+          </View>
+          <Input
+            label="Discount value"
+            value={discountValue}
+            onChangeText={setDiscountValue}
+            keyboardType="decimal-pad"
+            placeholder={discountType === "percentage" ? "10" : "100"}
+          />
+          <Input label="Starts on" value={offerStartsAt} onChangeText={setOfferStartsAt} placeholder="YYYY-MM-DD" />
+          <Input label="Ends on" value={offerEndsAt} onChangeText={setOfferEndsAt} placeholder="YYYY-MM-DD" />
+          {!!error && <Text variant="caption" style={{ color: colors.danger }}>{error}</Text>}
+          <Button title="Save offer" loading={mutations.createOffer.isPending} onPress={createOffer} />
+          <Button title="Cancel" variant="ghost" onPress={cancelForm} />
+        </Card>
+      )}
+
+      {!!error && form === "none" && <Text variant="caption" style={{ color: colors.danger }}>{error}</Text>}
+
+      {tab === "products" ? (
+        productsQuery.isLoading ? (
+          <LoadingState label="Loading products" />
+        ) : productsQuery.isError ? (
+          <ErrorState body="Seller products could not be loaded." onRetry={productsQuery.refetch} />
+        ) : products.length ? (
+          <View style={styles.list}>
+            {products.map((product) => (
+              <Card key={product.id} style={styles.rowCard}>
+                <View style={styles.rowBody}>
+                  <Text variant="subtitle">{product.name}</Text>
+                  <Text variant="caption" style={{ color: colors.muted }}>
+                    {formatMoney(product.price, product.currency)} · {product.is_active ? "Active" : "Inactive"}
+                  </Text>
+                </View>
+                <Switch
+                  value={product.is_active}
+                  disabled={mutations.setProductStatus.isPending}
+                  onValueChange={(value) => toggleProduct(product, value)}
+                  trackColor={{ false: colors.border, true: colors.primary }}
+                />
+              </Card>
+            ))}
+          </View>
+        ) : (
+          <EmptyState title="No products yet" body="Add your first product to start selling." />
+        )
+      ) : offersQuery.isLoading ? (
+        <LoadingState label="Loading offers" />
+      ) : offersQuery.isError ? (
+        <ErrorState body="Seller offers could not be loaded." onRetry={offersQuery.refetch} />
+      ) : offers.length ? (
+        <View style={styles.list}>
+          {offers.map((offer) => (
+            <Card key={offer.id} style={styles.rowCard}>
+              <View style={styles.rowBody}>
+                <Text variant="subtitle">{offer.title}</Text>
+                <Text variant="caption" style={{ color: colors.muted }}>
+                  {offerProductName(products, offer.product_id)} ·{" "}
+                  {offer.discount_type === "percentage"
+                    ? `${offer.discount_value}%`
+                    : formatMoney(offer.discount_value, offerProductCurrency(products, offer.product_id))}{" "}
+                  off
+                </Text>
+                <Text variant="caption" style={{ color: colors.muted }}>
+                  {formatOfferWindow(offer.starts_at, offer.ends_at)} · {offer.is_active ? "Enabled" : "Disabled"}
+                </Text>
+                <Button title="Delete" variant="ghost" loading={mutations.deleteOffer.isPending} onPress={() => removeOffer(offer.id)} />
+              </View>
+              <Switch
+                value={offer.is_active}
+                disabled={mutations.setOfferStatus.isPending}
+                onValueChange={(value) => toggleOffer(offer.id, value)}
+                trackColor={{ false: colors.border, true: colors.primary }}
+              />
+            </Card>
+          ))}
+        </View>
+      ) : (
+        <EmptyState title="No offers yet" body="Create an offer to promote one of your products." />
+      )}
+    </Screen>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  const { colors } = useAppTheme();
+  return (
+    <Card style={[styles.stat, { borderColor: colors.border }]}>
+      <Text variant="title">{value}</Text>
+      <Text variant="caption" style={{ color: colors.muted }}>{label}</Text>
+    </Card>
+  );
+}
+
+function TabButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  const { colors } = useAppTheme();
+  return (
+    <Pressable onPress={onPress} style={[styles.tabButton, active && { backgroundColor: colors.surface }]}>
+      <Text variant="label" style={{ color: active ? colors.primary : colors.muted }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function offerProductName(products: Product[], productID: string) {
+  return products.find((product) => product.id === productID)?.name ?? "Unknown product";
+}
+
+function offerProductCurrency(products: Product[], productID: string) {
+  return products.find((product) => product.id === productID)?.currency ?? "INR";
+}
+
+function formatOfferWindow(startsAt: string, endsAt: string) {
+  const format = (value: string) => new Date(value).toLocaleDateString();
+  return `${format(startsAt)} – ${format(endsAt)}`;
+}
+
+function today() {
+  return localDateString(new Date());
+}
+
+function todayAfterDays(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return localDateString(date);
+}
+
+function localDateString(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function offerDate(value: string, endOfDay: boolean) {
+  const normalized = value.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalized);
+  if (!match) {
+    throw new Error("Offer dates must use YYYY-MM-DD");
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day, endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    throw new Error("Offer date is not a valid calendar date");
+  }
+  return date.toISOString();
+}
+
+const styles = StyleSheet.create({
+  stats: { flexDirection: "row", gap: 10, marginTop: 18 },
+  stat: { flex: 1, alignItems: "center", gap: 2 },
+  tabs: { flexDirection: "row", padding: 4, borderRadius: 10, marginTop: 18 },
+  tabButton: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 8 },
+  addButton: { marginTop: 14 },
+  form: { gap: 12, marginTop: 18 },
+  multiline: { minHeight: 88, textAlignVertical: "top" },
+  productOptions: { gap: 8 },
+  productOption: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8 },
+  discountTypes: { flexDirection: "row", gap: 8 },
+  discountType: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 8 },
+  list: { gap: 10, marginTop: 14 },
+  rowCard: { flexDirection: "row", alignItems: "center", gap: 12 },
+  rowBody: { flex: 1, gap: 4 },
+});

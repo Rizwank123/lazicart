@@ -1,3 +1,5 @@
+import { isAxiosError } from "axios";
+
 import { api, unwrap, unwrapVoid } from "@/api/client";
 import type {
   ApiResponse,
@@ -10,8 +12,10 @@ import type {
   Order,
   Payment,
   Product,
+  ProductOffer,
   RegisterPayload,
   Review,
+  Seller,
   Shipment,
   UpdateUserPayload,
   User,
@@ -27,6 +31,7 @@ export const authApi = {
     unwrap<AuthTokens>(api.post<ApiResponse<AuthTokens>>("/api/auth/login-with-phone", { phone, otp })),
   refresh: (refreshToken: string) =>
     unwrap<AuthTokens>(api.post<ApiResponse<AuthTokens>>("/api/auth/refresh-token", undefined, { params: { refresh_token: refreshToken } })),
+  upgradeToSeller: () => unwrap<AuthTokens>(api.post<ApiResponse<AuthTokens>>("/api/auth/upgrade-role")),
   logout: (jti: string) => unwrapVoid(api.get<ApiResponse<null>>("/api/auth/logout", { params: { jti } })),
 };
 
@@ -48,6 +53,46 @@ export const productApi = {
   reviews: (id: UUID) => unwrap<Review[]>(api.get<ApiResponse<Review[]>>(`/api/products/${id}/reviews`)),
   addReview: (payload: { product_id: UUID; user_id: UUID; rating: number; comment?: string }) =>
     unwrap<Product>(api.post<ApiResponse<Product>>("/api/products/reviews", payload)),
+};
+
+export const sellerApi = {
+  profile: async (): Promise<Seller | null> => {
+    try {
+      return await unwrap<Seller>(api.get<ApiResponse<Seller>>("/api/seller/profile"));
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 404) return null;
+      throw error;
+    }
+  },
+  createProfile: (payload: { business_name: string; description?: string }) =>
+    unwrap<Seller>(api.post<ApiResponse<Seller>>("/api/seller/profile", payload)),
+  products: (page = 1, limit = 50) =>
+    api.get<ApiResponse<Product[]>>("/api/seller/products", { params: { page, limit } }),
+  createProduct: (payload: {
+    name: string;
+    description?: string;
+    price: number;
+    currency: string;
+    brand?: string;
+    attributes?: Record<string, unknown>;
+    is_active?: boolean;
+  }) => unwrap<Product>(api.post<ApiResponse<Product>>("/api/seller/products", payload)),
+  setProductStatus: (id: UUID, isActive: boolean) =>
+    unwrap<Product>(api.patch<ApiResponse<Product>>(`/api/seller/products/${id}/status`, { is_active: isActive })),
+  offers: (page = 1, limit = 50) =>
+    api.get<ApiResponse<ProductOffer[]>>("/api/seller/offers", { params: { page, limit } }),
+  createOffer: (payload: {
+    product_id: UUID;
+    title: string;
+    discount_type: "percentage" | "fixed";
+    discount_value: number;
+    starts_at: string;
+    ends_at: string;
+    is_active?: boolean;
+  }) => unwrap<ProductOffer>(api.post<ApiResponse<ProductOffer>>("/api/seller/offers", payload)),
+  setOfferStatus: (id: UUID, isActive: boolean) =>
+    unwrap<ProductOffer>(api.patch<ApiResponse<ProductOffer>>(`/api/seller/offers/${id}/status`, { is_active: isActive })),
+  deleteOffer: (id: UUID) => unwrapVoid(api.delete<ApiResponse<null>>(`/api/seller/offers/${id}`)),
 };
 
 export const inventoryApi = {

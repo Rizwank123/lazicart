@@ -54,7 +54,7 @@ func main() {
 	userRepo := repository.NewPgxUserRepository(db)
 	userService := service.NewUserService(userRepo, kafkaProducer, logger)
 	userController := handler.NewUserController(userService)
-	userRouter := router.NewUserRouter(userController)
+	userRouter := router.NewUserRouter(userController, config.IdentitySharedSecret)
 	e := echo.New()
 	e.Use(observability.TracingMiddleware("user-service"))
 	userRouter.RegisterRoutes(e)

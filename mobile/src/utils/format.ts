@@ -1,11 +1,19 @@
 import type { Review } from "@/types/api";
 
 export function formatMoney(value: number, currency = "INR") {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: value % 1 === 0 ? 0 : 2,
-  }).format(value);
+  const maximumFractionDigits = value % 1 === 0 ? 0 : 2;
+  try {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency,
+      maximumFractionDigits,
+    }).format(value);
+  } catch {
+    // Legacy catalog rows may contain a currency code that Intl does not know.
+    // Keep rendering those products instead of crashing the whole catalog.
+    const amount = new Intl.NumberFormat("en-IN", { maximumFractionDigits }).format(value);
+    return `${currency} ${amount}`;
+  }
 }
 
 export function initials(first?: string, last?: string, email?: string) {

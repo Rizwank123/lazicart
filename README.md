@@ -12,32 +12,277 @@ LahziCart is an ecommerce backend built with Go microservices. Each business cap
 - Kafka through the shared segmentio/kafka-go abstraction
 - Zap logging and Prometheus metrics
 - Go workspace with service-local modules and a shared module
+- Expo SDK 55, React Native 0.83 and expo-router for the client
+- React Query for server state, Zustand for client state and Axios for HTTP
 
 ## Architecture
 
-    Client
-       |
-       v
-    API Gateway :7070
-       |
-       +--> Auth :7700 -------- PostgreSQL + Redis
-       +--> User :7701 -------- PostgreSQL
-       +--> Catalog :7702 ----- PostgreSQL
-       +--> Inventory :7703 --- PostgreSQL
-       +--> Cart :7704 -------- PostgreSQL
-       +--> Order :7705 ------- PostgreSQL
-       +--> Payment :7706 ----- PostgreSQL
-       +--> Notification :7707 - PostgreSQL
-       +--> Delivery :7708 ---- PostgreSQL
+LahziCart is a set of Go microservices behind a single HTTP edge. Every business capability owns its
+application code, its PostgreSQL database and its migrations. The API Gateway is the only public
+entry point. Synchronous work travels over HTTP through the gateway, asynchronous work travels over
+Kafka as domain events.
 
-    Auth, User, Order, Inventory, and Payment
-       | publish domain events
-       v
-    Kafka --------------> Notification and downstream workflows
+The diagrams in this section describe the system **as it runs today**. The orchestrated gRPC checkout
+saga is a target design and is documented separately in
+[Target Service Communication Design](#target-service-communication-design).
 
-Synchronous operations use HTTP through the gateway. Asynchronous workflows use Kafka events. Each service has its own database and migration directory.
+### System context
 
-## Service Communication Design
+```mermaid
+flowchart TB
+    subgraph Clients["Clients"]
+        direction LR
+        Web["Web build<br/>Expo React Native Web"]
+        Native["iOS / Android build<br/>Expo"]
+    end
+
+    Edge["API Gateway :7070<br/>Echo reverse proxy<br/>JWT - revocation - identity"]
+
+    Web --> Edge
+    Native --> Edge
+
+    Services["Go microservices<br/>one module and one database each"]
+
+    Edge --> Services
+
+    PG[("PostgreSQL :5432<br/>one database per service")]
+    Redis[("Redis :6379<br/>sessions, OTP, revocation")]
+    Kafka[("Kafka :9092<br/>domain events")]
+
+    Services -->|"owns its rows"| PG
+    Services <-->|"domain events"| Kafka
+    Services -->|"sessions and OTP"| Redis
+    Edge -->|"revocation check"| Redis
+```
+
+### Service map
+
+Every service is a separate Go module with its own database and its own migrations. The gateway is
+the only component that talks to more than one of them.
+
+```mermaid
+flowchart TB
+    Edge["API Gateway :7070<br/>Echo reverse proxy"]
+
+    Edge --> Auth["Auth :7700<br/>user_auth"]
+    Edge --> User["User :7701<br/>user-service"]
+    Edge --> Catalog["Catalog :7702<br/>catalog"]
+    Edge --> Inventory["Inventory :7703<br/>inventory"]
+    Edge --> Cart["Cart :7704<br/>cart"]
+    Edge --> Order["Order :7705<br/>orders"]
+    Edge --> Payment["Payment :7706<br/>payment"]
+    Edge --> Notification["Notification :7707<br/>notification"]
+    Edge --> Delivery["Delivery :7708<br/>delivery"]
+```
+
+Three rules hold the system together:
+
+1. **One writer per data set.** A service only writes its own tables. A cross-service read is an HTTP
+   call through the gateway or a Kafka event, never a shared database.
+2. **The gateway is the only door.** Services listen on their own ports and trust nothing that arrives
+   from outside. The gateway verifies the token, checks that the session is still live, and replaces
+   any client-supplied user id with the authenticated caller.
+3. **The database is the source of truth, the event bus is the notification.** A command writes local
+   state first and publishes afterwards, so a lost event can be replayed but a lost write cannot.
+
+### Request lifecycle at the gateway
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant R as Redis
+    participant S as Service
+
+    C->>G: request + Authorization: Bearer JWT
+    G->>G: verify signature, expiry, HS256
+    G->>R: GET access:JTI
+    alt session revoked or rotated
+        R-->>G: missing
+        G-->>C: 401 Unauthorized
+    else session live
+        R-->>G: session state
+        G->>G: X-User-Id := JWT sub
+        G->>G: reject a path or body id that is not the caller
+        G->>S: proxy request
+        S-->>G: response
+        G-->>C: response + X-Request-ID, X-Correlation-ID
+    end
+```
+
+Every protected route runs the same three middleware in order: JWT validation, session revocation,
+then caller identity. The services repeat the ownership check on their own rows, so a bug in the
+gateway cannot expose another user's data.
+
+### Data ownership
+
+A service reads and writes only its own database. The auth-service owns the credential and the
+token state, the user-service owns the profile, the catalog owns products and reviews, the
+inventory-service owns stock and reservations, the cart-service owns carts, the order-service owns
+orders and the outbox, the payment-service owns payments, the notification-service owns stored
+notifications, and the delivery-service owns shipments. The [Services](#services) table lists the
+port, the responsibility and the database of each one.
+
+The one deliberate exception is the **user id**. The auth-service creates the identity, publishes
+`user.created`, and the user-service creates the profile with the same id, so one person is one
+uuid in both databases and in every user-scoped row.
+
+### Event topology
+
+```mermaid
+flowchart LR
+    subgraph Publishers["Publishers"]
+        direction TB
+        Auth["auth-service"]
+        UserPub["user-service"]
+        Order["order-service<br/>outbox relay"]
+        Payment["payment-service"]
+        Inventory["inventory-service"]
+    end
+
+    Kafka[(Kafka)]
+
+    Publishers --> Kafka
+
+    subgraph Consumers["Consumers"]
+        direction TB
+        UserSub["user-service<br/>creates the profile"]
+        Notif["notification-service"]
+    end
+
+    Kafka --> Consumers
+
+    Auth -->|"user.created"| Kafka
+    UserPub -->|"user.updated<br/>user.deleted"| Kafka
+    Order -->|"order.created<br/>order.cancelled"| Kafka
+    Payment -->|"payment.succeeded<br/>payment.failed"| Kafka
+    Inventory -->|"inventory.reserved<br/>inventory.released<br/>inventory.adjusted"| Kafka
+
+    Kafka -->|"user.created"| UserSub
+    Kafka -->|"order.created<br/>payment.succeeded<br/>payment.failed"| Notif
+```
+
+| Topic | Producer | Consumer | Purpose |
+| --- | --- | --- | --- |
+| user.created | auth-service | user-service | create the profile with the auth id |
+| user.updated | user-service | none yet | synchronise auth data |
+| user.deleted | user-service | none yet | clean up auth data |
+| order.created | order-service | notification-service | start downstream work and notify the customer |
+| order.cancelled | order-service | none yet | release or cancel downstream work |
+| payment.succeeded | payment-service | notification-service | confirm a successful payment |
+| payment.failed | payment-service | notification-service | report a failed payment |
+| inventory.reserved | inventory-service | none yet | confirm a stock reservation |
+| inventory.released | inventory-service | none yet | confirm a stock release |
+| inventory.adjusted | inventory-service | none yet | publish stock changes |
+
+Order events use the transactional outbox: the order, its items and the outbox row commit in one
+transaction, and a relay worker publishes the row to Kafka afterwards, retrying until the broker
+accepts it. Consumers retry a failed handler five times with exponential backoff and then send the
+message to `<topic>.dlq`. The user-service records every consumed event id in an inbox table before
+it applies the effect, so a redelivered `user.created` cannot create a second profile.
+
+### Authentication flow
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant A as auth-service
+    participant R as Redis
+    participant K as Kafka
+    participant U as user-service
+
+    C->>G: POST /api/auth/login
+    G->>A: proxy
+    A->>A: compare the password hash
+    A->>R: SET access:JTI and refresh:JTI
+    A-->>C: access token + refresh token
+    C->>G: GET /api/carts/:user_id (Bearer token)
+    G->>R: GET access:JTI
+    G->>G: replace X-User-Id with JWT sub
+    G-->>C: the cart of the caller
+```
+
+Registration follows the same path, but the auth-service writes the credential and then publishes
+`user.created`. The user-service consumes that event and creates the profile with the **same** user
+id, so one identity spans both databases and every user-scoped row.
+
+### Checkout flow
+
+Checkout is client orchestrated today: the client creates the order, creates the payment and clears
+the cart, each step idempotent. The orchestrated saga in the target design moves this into the
+order-service.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant Order as order-service
+    participant DB as Orders DB
+    participant Rel as Outbox relay
+    participant K as Kafka
+    participant N as notification-service
+    participant Pay as payment-service
+
+    C->>G: POST /api/orders (Idempotency-Key)
+    G->>Order: proxy
+    Order->>DB: one transaction: order, items, outbox row
+    Order-->>C: 201 the order
+    Rel->>K: publish order.created
+    C->>G: POST /api/payments (Idempotency-Key)
+    G->>Pay: proxy
+    Pay-->>C: 201 the payment
+    C->>G: DELETE /api/carts/:user_id
+    K->>N: order.created
+    N->>N: store the notification
+```
+
+The `Idempotency-Key` header is what makes a retry safe. The order and payment services store the
+key with a hash of the request body, so the same key and body return the original record, and the
+same key with a different body returns `409 Conflict`.
+
+### Frontend
+
+The client is an Expo application in `mobile/`, built with React Native 0.83 and expo-router. The
+same source runs on iOS, Android and the web.
+
+```mermaid
+flowchart TB
+    Screens["Expo Router screens<br/>app/(auth), app/(tabs), product, checkout, order"]
+    Hooks["React Query hooks<br/>use-products, use-cart, use-orders"]
+    Stores["Zustand stores<br/>auth, checkout, wishlist"]
+    Endpoints["api/endpoints.ts<br/>one function per backend call"]
+    Client["api/client.ts (Axios)<br/>single-flight refresh, one replay, 20s timeout"]
+    Storage["Token storage<br/>SecureStore on native, localStorage on web"]
+
+    Screens --> Hooks
+    Screens --> Stores
+    Hooks --> Endpoints
+    Stores --> Client
+    Endpoints --> Client
+    Client --> Storage
+```
+
+- **React Query** owns server state. Every list screen paginates and pulls to refresh.
+- **Zustand** owns client state: the session, the address of the checkout in progress and the
+  wishlist. The checkout key lives in the store, so a retry of the same checkout reuses the same
+  idempotency key.
+- **The Axios client** refreshes an expired access token once, replays the original request once
+  and fails loudly instead of looping.
+- **Protected screens** redirect to sign-in and remember where the user was going.
+
+On the web the browser cannot call the gateway directly, because the gateway does not answer the
+CORS preflight that the browser sends before a request with a body. `mobile/scripts/dev-api-proxy.js`
+answers the preflight and forwards the request to the gateway, and `npm run web` starts it together
+with the web server. A native build talks to the gateway directly. In production the web build and
+the API are served from one origin, so neither the proxy nor CORS is needed.
+
+## Target Service Communication Design
+
+This section is the **planned** design, not the running system. Today every service-to-service call
+is an HTTP request from the client, and the checkout is orchestrated by the client rather than by
+the order-service. The order-service owns the outbox, the envelope and the idempotency handling
+that this design builds on.
 
 LahziCart uses gRPC for synchronous service-to-service commands and queries, and Kafka for asynchronous domain events. PostgreSQL remains the source of truth inside each service.
 
@@ -297,26 +542,17 @@ Auth endpoints:
 3. An authenticated user creates or reads a cart through /api/carts.
 4. Cart stores cart ownership and item quantities without duplicating catalog ownership.
 5. Checkout creates an order through POST /api/orders. Clients should send an `Idempotency-Key` header; repeated requests with the same key and body return the original order, while reusing a key with a different body returns `409 Conflict`.
-6. Order service stores the order and items, then publishes order.created.
-7. Inventory reserves stock and publishes inventory.reserved, or releases it with inventory.released.
-8. Payment status changes publish payment.succeeded or payment.failed.
-9. Notification service consumes order/payment events and stores notification records.
-10. Delivery service manages shipment creation, tracking, and delivery status.
+6. The order service writes the order, its items and an outbox row in one transaction, and a relay worker publishes `order.created` to Kafka.
+7. The client creates the payment through POST /api/payments with its own `Idempotency-Key`, then clears the cart. The payment stays `pending` until a status update moves it to `succeeded` or `failed`.
+8. A payment status change publishes `payment.succeeded` or `payment.failed`.
+9. The notification service consumes the order and payment events and stores notification records.
+10. The inventory service owns stock, adjustments and reservations, and publishes `inventory.reserved`, `inventory.released` and `inventory.adjusted`. No service consumes those topics yet.
+11. The delivery service manages shipment creation, tracking, and delivery status.
 
 ### Kafka Topics
 
-| Topic | Producer | Purpose |
-| --- | --- | --- |
-| user.created | Auth | Create the user profile |
-| user.updated | User | Synchronize auth data |
-| user.deleted | User | Clean up auth data |
-| order.created | Order | Start checkout downstream work |
-| order.cancelled | Order | Release or cancel downstream work |
-| inventory.reserved | Inventory | Confirm stock reservation |
-| inventory.released | Inventory | Confirm stock release |
-| inventory.adjusted | Inventory | Publish stock changes |
-| payment.succeeded | Payment | Confirm successful payment |
-| payment.failed | Payment | Notify payment failure |
+The topic catalogue with its producer and its consumer is listed under
+[Event topology](#event-topology).
 
 The shared Kafka consumer retries failed handlers with exponential backoff and publishes failed messages to <topic>.dlq. Kafka metrics are exposed through the shared observability package.
 
@@ -364,13 +600,22 @@ The gateway removes the public prefix and forwards requests to the service-local
     │   ├── notification-service/
     │   └── delivery-service/
     ├── shared/
+    │   ├── cache/
     │   ├── config/
     │   ├── events/
     │   ├── messaging/kafkaBroker/
     │   ├── middleware/
     │   ├── observability/
     │   ├── response/
+    │   ├── session/
     │   └── proto/
+    ├── mobile/
+    │   ├── src/app/            expo-router screens
+    │   ├── src/api/            axios client and endpoint functions
+    │   ├── src/hooks/          react-query hooks
+    │   ├── src/store/          zustand stores
+    │   ├── scripts/            web dev server and API proxy
+    │   └── metro.config.js
     ├── scripts/
     │   ├── run-all-services.sh
     │   └── <service>/migration.sh
@@ -459,6 +704,25 @@ Health checks:
     curl http://localhost:7070/health
     curl http://localhost:7702/health
 
+### The client
+
+The Expo app lives in `mobile/`. It needs Node.js and npm.
+
+    cd mobile
+    npm install
+    npm run web          # web build on :8081, with the API proxy on :7071
+
+For a device, start the bundler and point it at the gateway:
+
+    cd mobile
+    npx expo start
+
+The address of the gateway is `EXPO_PUBLIC_API_BASE_URL` for a device and
+`EXPO_PUBLIC_WEB_API_BASE_URL` for the browser. See `mobile/.env.example`.
+
+    npm run typecheck    # tsc --noEmit
+    npm run lint         # expo lint
+
 ## Observability
 
 The shared middleware package provides request IDs, structured logging, panic recovery, timeout handling, CORS, rate limiting, validation, and Prometheus HTTP metrics. Auth also starts a Prometheus endpoint on port 9090.
@@ -486,6 +750,11 @@ The project currently has compile coverage and limited unit-test coverage. Full 
 
 ## Current Scope
 
-Implemented capabilities include authentication, users, catalog, inventory, cart, orders, payments, notifications, delivery, gateway routing, database migrations, Kafka abstractions, and shared middleware.
+Implemented capabilities include authentication, users, catalog, inventory, cart, orders, payments, notifications, delivery, gateway routing, database migrations, Kafka abstractions, shared middleware, and the Expo client in `mobile/`, which runs on iOS, Android and the web.
+
+The checkout is orchestrated by the client today. The order-service owns the outbox, the envelope and
+the idempotency handling that the orchestrated saga in the
+[Target Service Communication Design](#target-service-communication-design) builds on, but it does
+not yet call the catalog, inventory, payment or delivery service itself.
 
 The gateway configuration also contains reserved fields for future wishlist, search, recommendation, analytics, admin, and standalone review services. Those services are not currently implemented or routed.

@@ -1,7 +1,7 @@
 # LahziCart Implementation Plan
 
 Status: proposed roadmap
-Last reviewed: 2026-11-25
+Last reviewed: 2026-11-29
 
 ## Objective
 
@@ -18,18 +18,18 @@ Evolve LahziCart from a working ecommerce microservice foundation into a reliabl
 
 Implemented:
 
-- Auth: registration, login, OTP login, refresh, logout, Redis token state, JWT, and gRPC validation.
+- Auth: registration, login, OTP login, refresh, logout, Redis token state, JWT, persisted roles, self-service seller upgrade, and gRPC validation.
 - User: profile lifecycle and user lifecycle event consumers.
-- Catalog: products, images, reviews, ratings, pagination, and basic filtering.
+- Catalog: products, MinIO-backed images, reviews, ratings, pagination, basic filtering, seller profiles, seller-owned products, and scheduled product offers.
 - Inventory: stock, adjustments, reservations, release, and commit.
 - Cart: carts and cart items.
 - Order: order/item persistence, status, cancellation, and order events.
 - Payment: payment records, status updates, and payment events.
 - Notification: persisted notifications and order/payment consumers.
 - Delivery: shipment persistence and status APIs.
-- Gateway: reverse proxy, JWT protection, and caller identity enforcement.
-- Shared: Kafka producer/consumer, retry/DLQ behavior, events, middleware, responses, metrics, and auth proto.
-- Mobile: Expo client with auth, catalog, cart, checkout, orders, notifications, profile, and delivery flows.
+- Gateway: reverse proxy, JWT protection, caller identity enforcement, trusted role propagation, and role-protected product/seller/media routes.
+- Shared: Kafka producer/consumer, retry/DLQ behavior, events, middleware, responses, metrics, auth proto, identity, and MinIO storage.
+- Mobile: Expo client with auth, catalog, cart, checkout, orders, notifications, profile, delivery, and seller dashboard flows.
 
 Important gaps:
 
@@ -41,7 +41,7 @@ Important gaps:
 - Payment has no provider adapter, webhook verification, authorization, capture, void, or refund flow.
 - Notification providers, device-token registration, user preferences, and delivery retries are incomplete.
 - Wishlist is local-only in the mobile client.
-- Automated testing is mostly compile coverage.
+- Automated testing is service-level; CI, broad integration coverage, and production failure-injection checks are not established.
 
 ## Architecture Decisions
 
@@ -81,6 +81,14 @@ Implement AI in increasing-risk order:
 6. Personalized ranking after enough click, cart, purchase, and conversion data exists.
 
 AI must retrieve from approved catalog data and must not invent price, stock, delivery promises, review claims, or payment status. Every AI result needs an exact product and availability lookup before purchase.
+
+### Object storage and image CDN
+
+Use MinIO as the S3-compatible image store. Services upload through the shared storage package, persist the public CDN URL and object key in their own database, and serve images directly from the `lahzicart-media` bucket. `MINIO_PUBLIC_URL` can point to a CDN domain in production while MinIO remains the origin. Catalog replacements and deletions queue object removal in the same database transaction, and a retrying cleanup worker removes the stored objects. Generic media keys are scoped to the authenticated owner.
+
+### Seller roles and ownership
+
+The gateway is the authorization boundary. It verifies the JWT, strips client-supplied identity and role headers, and injects the authenticated user id, role, and session id. Catalog repeats ownership checks against seller-owned products and offers, so a valid seller token cannot manage another seller's catalog. Auth-service persists `user`, `seller`, and `admin` roles; an authenticated user can self-upgrade to seller and receives a replacement token pair. Seller routes require `seller` or `admin` at both the gateway and the service.
 
 ### Distributed transactions
 
@@ -137,6 +145,7 @@ Current implementation slice: order creation and cancellation now persist their 
 
 Priority: P0
 
+- [x] Add MinIO-backed image storage and CDN delivery for catalog images and reusable backend media uploads.
 - [ ] Add category tree and category APIs.
 - [ ] Add product variants/SKUs and normalized attributes.
 - [ ] Add product change events.
@@ -151,7 +160,16 @@ Initial API:
     GET /api/search/suggest?q=&session_id=
     POST /api/search/reindex
 
-Acceptance: exact terms, typo tolerance, category, brand, price, rating, stock filters, zero-result metrics, and zero-downtime reindexing work.
+Media API:
+
+    POST /api/products/{id}/images
+    PUT /api/products/images/{id}/upload
+    POST /api/media/images
+    DELETE /api/media/images
+
+Uploads use `multipart/form-data` with `file`; product uploads also accept `thumbnail`, and generic uploads accept `folder`. Generic media uploads and deletes require the gateway-authenticated caller identity.
+
+Acceptance: exact terms, typo tolerance, category, brand, price, rating, stock filters, zero-result metrics, and zero-downtime reindexing work. Image uploads return stable CDN URLs, image reads bypass the application servers, each product has at most one primary image, and deleting a catalog image queues and retries removal of its stored object.
 
 ### Phase 2: Inventory and checkout Saga
 
@@ -212,8 +230,23 @@ Priority: P1/P2
 - [ ] Saved addresses.
 - [ ] Push device-token registration and notification preferences.
 - [ ] Product Q&A, review moderation, and abuse reporting. New reviews are created pending moderation by default; the moderation endpoint still needs an admin role.
-- [ ] Seller/merchant capabilities if marketplace behavior is required.
+- [~] Seller/merchant capabilities. Seller profile creation, product creation, product activation, offer creation, offer activation, offer deletion, role upgrade, and the mobile seller dashboard are implemented. Merchant approval, settlement, fulfillment, and analytics remain.
 - [ ] Search, recommendation, analytics, and admin APIs.
+
+Seller API:
+
+    GET    /api/seller/profile
+    POST   /api/seller/profile
+    GET    /api/seller/products
+    POST   /api/seller/products
+    PATCH  /api/seller/products/{id}/status
+    GET    /api/seller/offers
+    POST   /api/seller/offers
+    PATCH  /api/seller/offers/{id}/status
+    DELETE /api/seller/offers/{id}
+    POST   /api/auth/upgrade-role
+
+Acceptance: seller records are scoped to the authenticated auth-service user, cross-seller mutations are rejected, inactive products disappear from public reads, and the effective sale price is returned by public product APIs. A scheduled replacement becomes effective when its start time is reached without disabling the current offer early.
 
 ### Phase 6: Production operations
 

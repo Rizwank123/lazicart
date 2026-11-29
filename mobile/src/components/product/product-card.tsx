@@ -22,6 +22,8 @@ export function ProductCard({ product, onPress }: Props) {
   // A review that is still pending moderation is not public and must not
   // influence the displayed rating.
   const avg = averageRating(product.review);
+  const salePrice = product.sale_price ?? product.price;
+  const hasDiscount = salePrice < product.price;
 
   return (
     <Pressable onPress={onPress} style={styles.press}>
@@ -40,7 +42,14 @@ export function ProductCard({ product, onPress }: Props) {
           <Text variant="caption" numberOfLines={1} style={{ color: colors.muted }}>{product.brand || "LahziCart"}</Text>
           <Text variant="subtitle" numberOfLines={2} style={styles.name}>{product.name}</Text>
           <View style={styles.row}>
-            <Text variant="label" style={{ color: colors.primary }}>{formatMoney(product.price, product.currency)}</Text>
+            <View style={styles.priceGroup}>
+              {hasDiscount && (
+                <Text variant="caption" style={{ color: colors.muted, textDecorationLine: "line-through" }}>
+                  {formatMoney(product.price, product.currency)}
+                </Text>
+              )}
+              <Text variant="label" style={{ color: colors.primary }}>{formatMoney(salePrice, product.currency)}</Text>
+            </View>
             <View style={styles.rating}>
               <Star size={13} color={colors.accent} fill={colors.accent} />
               <Text variant="caption" style={{ color: colors.muted }}>{avg ? avg.toFixed(1) : "New"}</Text>
@@ -61,5 +70,6 @@ const styles = StyleSheet.create({
   info: { gap: 4, paddingHorizontal: 2, minHeight: 92 },
   name: { minHeight: 48 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  priceGroup: { gap: 1 },
   rating: { flexDirection: "row", alignItems: "center", gap: 4 },
 });

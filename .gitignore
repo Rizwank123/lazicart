@@ -7,6 +7,9 @@
 !sampl.env
 !sample.env
 
+# Local MinIO data
+.minio-data/
+
 # Logs and crash dumps
 *.log
 *.out

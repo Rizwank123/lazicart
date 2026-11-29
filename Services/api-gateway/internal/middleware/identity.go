@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Rizwank123/LahziCart/shared/identity"
 	"github.com/gofrs/uuid/v5"
@@ -29,6 +30,18 @@ const HeaderUserID = identity.HeaderUserID
 // services key their rows by the same user id that is carried in the JWT
 // subject claim, which makes it possible to reject cross-user access here.
 func IdentityMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
+	return identityMiddleware(next, "")
+}
+
+// IdentityMiddlewareWithSecret injects an HMAC-signed identity assertion so
+// downstream services can reject direct requests that forged identity headers.
+func IdentityMiddlewareWithSecret(secret string) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return identityMiddleware(next, secret)
+	}
+}
+
+func identityMiddleware(next echo.HandlerFunc, secret string) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		caller, ok := callerID(c)
 		if !ok {
@@ -36,9 +49,21 @@ func IdentityMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 
 		req := c.Request()
-		// Never trust an identity supplied by the client.
+		// Never trust identity, role, or assertion headers supplied by the client.
 		req.Header.Del(HeaderUserID)
-		req.Header.Set(HeaderUserID, caller)
+		req.Header.Del(identity.HeaderUserRole)
+		req.Header.Del(identity.HeaderUserJTI)
+		req.Header.Del(identity.HeaderIdentitySignature)
+		req.Header.Del(identity.HeaderIdentityTimestamp)
+		role := callerRole(c)
+		jti := callerJTI(c)
+		if secret != "" {
+			identity.SignHeaders(req.Header, secret, caller, role, jti, time.Now())
+		} else {
+			req.Header.Set(HeaderUserID, caller)
+			req.Header.Set(identity.HeaderUserRole, role)
+			req.Header.Set(identity.HeaderUserJTI, jti)
+		}
 
 		if requested, ok := requestedUserID(c); ok && !strings.EqualFold(requested, caller) {
 			return echo.NewHTTPError(http.StatusForbidden, "you cannot access another user's data")
@@ -63,6 +88,31 @@ func callerID(c echo.Context) (string, bool) {
 		return "", false
 	}
 	return sub, true
+}
+
+func callerRole(c echo.Context) string {
+	claims, ok := c.Get("user").(jwt.MapClaims)
+	if !ok {
+		return ""
+	}
+	role, _ := claims["role"].(string)
+	role = strings.ToLower(strings.TrimSpace(role))
+	if role == "" {
+		// Tokens issued before role claims were introduced still represent a
+		// regular user. Keep them valid for user-scoped routes until they
+		// expire or are refreshed.
+		return "user"
+	}
+	return role
+}
+
+func callerJTI(c echo.Context) string {
+	claims, ok := c.Get("user").(jwt.MapClaims)
+	if !ok {
+		return ""
+	}
+	jti, _ := claims["jti"].(string)
+	return strings.TrimSpace(jti)
 }
 
 // requestedUserID extracts the user id addressed by the request path.

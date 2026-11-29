@@ -5,7 +5,9 @@ import (
 	"net/http"
 
 	"github.com/Rizwank123/LahziCart/auth-service/internal/models"
+	"github.com/Rizwank123/LahziCart/shared/identity"
 	"github.com/Rizwank123/LahziCart/shared/response"
+	"github.com/gofrs/uuid/v5"
 	"github.com/labstack/echo/v4"
 )
 
@@ -56,6 +58,24 @@ func (h *AuthHandler) Login(ctx echo.Context) error {
 		return ctx.JSON(http.StatusBadRequest, response.Error(err.Error()))
 	}
 	return ctx.JSON(http.StatusOK, response.Success("User logged in successfully", user))
+}
+
+// @Summary Upgrade to seller
+// @Tags Auth
+// @Produce json
+// @Success 200 {object} response.SuccessResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Router /api/auth/upgrade-role [post]
+func (h *AuthHandler) UpgradeToSeller(ctx echo.Context) error {
+	userID, err := uuid.FromString(identity.CallerID(ctx))
+	if err != nil {
+		return ctx.JSON(http.StatusUnauthorized, response.Error("authenticated user is required"))
+	}
+	tokens, err := h.as.UpgradeToSeller(userID, identity.CallerJTI(ctx))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, response.Error(err.Error()))
+	}
+	return ctx.JSON(http.StatusOK, response.Success("seller role enabled", tokens))
 }
 
 // @Summary Send OTP

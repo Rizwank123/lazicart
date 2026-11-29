@@ -8,6 +8,12 @@ import (
 	"github.com/gofrs/uuid/v5"
 )
 
+const (
+	RoleUser   = "user"
+	RoleSeller = "seller"
+	RoleAdmin  = "admin"
+)
+
 type (
 	// UserAuth defines the structure of a user authentication record
 	UserAuth struct {
@@ -18,6 +24,7 @@ type (
 		// register endpoint returns this record directly to the client.
 		Password string `json:"-" db:"password"`
 		IsActive bool   `json:"is_active" db:"is_active"`
+		Role     string `json:"role" db:"role"`
 		BaseAudit
 	}
 	// RegisterInput defines the model for register new auth
@@ -54,6 +61,7 @@ type AuthRepository interface {
 	GetUserAuthByEmail(ctx context.Context, email string) (*UserAuth, error)
 	GetUserAuthByPhone(ctx context.Context, phone string) (*UserAuth, error)
 	UpdateUserAuth(ctx context.Context, userAuth *UserAuth) error
+	UpdateUserRole(ctx context.Context, id uuid.UUID, role string) error
 	DeleteUserAuth(ctx context.Context, id uuid.UUID) error
 	GetUserAuthById(ctx context.Context, id uuid.UUID) (*UserAuth, error)
 }
@@ -66,6 +74,7 @@ type UserAuthService interface {
 	LoginWithPhone(userAuth *OtpLogin) (*LoginResponse, error)
 	RefreshToken(refreshToken string) (*LoginResponse, error)
 	Logout(refreshToken string) error
+	UpgradeToSeller(userID uuid.UUID, currentJTI string) (*LoginResponse, error)
 	DeleteUserAuth(id uuid.UUID) error
 	UpdateUserAuth(id uuid.UUID, in events.UserUpdatedEvent) error
 	ValidateToken(token string) (bool, string, string, string, error)

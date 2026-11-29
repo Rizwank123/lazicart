@@ -6,7 +6,7 @@ import { clearTokens, getTokens, saveTokens } from "@/services/token-storage";
 import { useCheckoutStore } from "@/store/checkout-store";
 import { useWishlistStore } from "@/store/wishlist-store";
 import type { AuthTokens, User } from "@/types/api";
-import { decodeUserId } from "@/utils/jwt";
+import { decodeRole, decodeUserId, type UserRole } from "@/utils/jwt";
 
 // The user profile is created asynchronously by the user-service from the
 // user.created Kafka event, so it can be missing for a short while right after
@@ -25,6 +25,8 @@ type AuthState = {
   user: User | null;
   /** auth-service identifier, carried in the JWT subject claim. */
   authId: string | null;
+  /** Account role carried in the JWT role claim. */
+  role: UserRole | null;
   /**
    * user-service identifier. The cart, order, payment, notification and
    * delivery APIs are all keyed by this id, not by the auth-service id.
@@ -53,6 +55,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   tokens: null,
   user: null,
   authId: null,
+  role: null,
   userId: null,
   userResolved: false,
   userError: null,
@@ -63,6 +66,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       tokens,
       authId: decodeUserId(tokens.access_token),
+      role: decodeRole(tokens.access_token),
       userId: null,
       user: null,
       userResolved: false,
@@ -79,6 +83,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({
         tokens,
         authId: decodeUserId(tokens?.access_token),
+        role: decodeRole(tokens?.access_token),
         userId: null,
         user: null,
         // Without a session there is no profile to resolve, so the app must
@@ -100,6 +105,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({
         tokens: null,
         authId: null,
+        role: null,
         userId: null,
         user: null,
         userResolved: true,
@@ -154,6 +160,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({
         tokens: null,
         authId: null,
+        role: null,
         userId: null,
         user: null,
         userResolved: true,
@@ -177,12 +184,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 // and drop the session when the refresh fails.
 subscribeToTokenChanges((tokens) => {
   if (tokens) {
-    useAuthStore.setState({ tokens });
+    useAuthStore.setState({ tokens, role: decodeRole(tokens.access_token) });
     return;
   }
   useAuthStore.setState({
     tokens: null,
     authId: null,
+    role: null,
     userId: null,
     user: null,
     userResolved: true,

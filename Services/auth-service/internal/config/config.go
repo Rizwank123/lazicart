@@ -1,6 +1,11 @@
 package config
 
-import "github.com/spf13/viper"
+import (
+	"errors"
+	"strings"
+
+	"github.com/spf13/viper"
+)
 
 type AuthConfig struct {
 	AppPort    string `mapstructure:"APP_PORT"`
@@ -14,6 +19,8 @@ type AuthConfig struct {
 	DBPassword string `mapstructure:"DB_PASSWORD"`
 	DBName     string `mapstructure:"DB_NAME"`
 	GRPCPort   string `mapstructure:"GRPC_PORT"`
+
+	IdentitySharedSecret string `mapstructure:"IDENTITY_SHARED_SECRET"`
 
 	//Redis
 	RedisHost string `mapstructe:"REDIS_HOST"`
@@ -36,6 +43,9 @@ func LoadConfig() (*AuthConfig, error) {
 		return nil, err
 	}
 
+	if strings.TrimSpace(config.IdentitySharedSecret) == "" {
+		return nil, errors.New("IDENTITY_SHARED_SECRET is required")
+	}
 	return &config, nil
 
 }

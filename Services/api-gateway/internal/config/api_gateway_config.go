@@ -1,6 +1,11 @@
 package config
 
-import "github.com/spf13/viper"
+import (
+	"errors"
+	"strings"
+
+	"github.com/spf13/viper"
+)
 
 type ApiGateWayConfig struct {
 	AppPort                  string `mapstructure:"APP_PORT"`
@@ -20,6 +25,7 @@ type ApiGateWayConfig struct {
 	AnalyticsServiceURL      string `mapstructure:"ANALYTICS_SERVICE_URL"`
 	AdminServiceURL          string `mapstructure:"ADMIN_SERVICE_URL"`
 	JWTSecret                string `mapstructure:"JWT_SECRET"`
+	IdentitySharedSecret     string `mapstructure:"IDENTITY_SHARED_SECRET"`
 	RedisHost                string `mapstructure:"REDIS_HOST"`
 	RedisPort                string `mapstructure:"REDIS_PORT"`
 }
@@ -39,5 +45,11 @@ func LoadConfig() (*ApiGateWayConfig, error) {
 		return nil, err
 	}
 
+	if strings.TrimSpace(cfg.JWTSecret) == "" {
+		return nil, errors.New("JWT_SECRET is required")
+	}
+	if strings.TrimSpace(cfg.IdentitySharedSecret) == "" {
+		return nil, errors.New("IDENTITY_SHARED_SECRET is required")
+	}
 	return &cfg, nil
 }

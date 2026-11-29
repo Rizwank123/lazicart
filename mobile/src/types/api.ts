@@ -114,6 +114,24 @@ export type Review = BaseEntity & {
   is_approved: boolean;
 };
 
+export type ProductOffer = BaseEntity & {
+  product_id: UUID;
+  seller_id: UUID;
+  title: string;
+  discount_type: "percentage" | "fixed";
+  discount_value: number;
+  starts_at: string;
+  ends_at: string;
+  is_active: boolean;
+};
+
+export type Seller = BaseEntity & {
+  user_id: UUID;
+  business_name: string;
+  description?: string | null;
+  is_active: boolean;
+};
+
 export type Product = BaseEntity & {
   name: string;
   description?: string | null;
@@ -121,8 +139,11 @@ export type Product = BaseEntity & {
   currency: string;
   category_id?: UUID | null;
   brand?: string | null;
+  seller_id?: UUID | null;
   attributes: Record<string, unknown>;
   is_active: boolean;
+  active_offer?: ProductOffer | null;
+  sale_price?: number | null;
   images?: ProductImage[];
   review?: Review[];
 };

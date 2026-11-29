@@ -26,11 +26,24 @@ run-all:
 kafka-topics:
 	@bash "$(SCRIPTS_DIR)/create-kafka-topics.sh"
 
+minio-start:
+	@bash "$(SCRIPTS_DIR)/start-minio.sh"
+	@bash "$(SCRIPTS_DIR)/setup-minio.sh"
+
+minio-stop:
+	@bash "$(SCRIPTS_DIR)/stop-minio.sh"
+
+minio-setup:
+	@bash "$(SCRIPTS_DIR)/setup-minio.sh"
+
 help:
 	@echo ""
 	@echo "Usage:"
 	@echo "  make migrate SERVICE=auth-service ACTION=up"
 	@echo "  make migrate SERVICE=auth-service ACTION=down"
 	@echo "  make kafka-topics"
+	@echo "  make minio-start"
+	@echo "  make minio-stop"
+	@echo "  make minio-setup"
 	@echo "  make run-all"
 	@echo ""

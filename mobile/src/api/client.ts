@@ -100,12 +100,26 @@ async function readTokens(): Promise<AuthTokens | null> {
   }
 }
 
+const nonRefreshableAuthPaths = new Set([
+  "/api/auth/login",
+  "/api/auth/login-with-phone",
+  "/api/auth/register",
+  "/api/auth/send-otp",
+  "/api/auth/refresh-token",
+]);
+
+function isNonRefreshableAuthRequest(url?: string) {
+  if (!url) return false;
+  const path = url.split("?", 1)[0];
+  return nonRefreshableAuthPaths.has(path);
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<ApiResponse<unknown>>) => {
     const original = error.config as RetriableConfig | undefined;
-    const isAuthRoute = original?.url?.startsWith("/api/auth/");
-    if (error.response?.status === 401 && original && !original._retry && !isAuthRoute) {
+    const skipRefresh = isNonRefreshableAuthRequest(original?.url);
+    if (error.response?.status === 401 && original && !original._retry && !skipRefresh) {
       original._retry = true;
 
       // The token that the failed request used. If it is no longer the stored

@@ -2,7 +2,7 @@
 
 Purpose: maintain the implementation record for Plane.md. Update this file whenever a planned item is started, completed, deferred, or redesigned.
 
-Last updated: 2026-11-25
+Last updated: 2026-11-29
 
 ## Status Legend
 
@@ -15,17 +15,17 @@ Last updated: 2026-11-25
 
 ### Services
 
-- [x] Auth: registration, login, OTP, refresh, logout, Redis state, JWT, and gRPC validation.
+- [x] Auth: registration, login, OTP, refresh, logout, Redis state, JWT, persisted roles, seller self-upgrade, and gRPC validation.
 - [x] User: profile lifecycle and user lifecycle event consumers.
-- [~] Catalog: products, images, reviews, ratings, pagination, and basic filtering. Categories, variants, normalized attributes, and real search remain.
+- [~] Catalog: products, MinIO-backed images, reviews, ratings, pagination, basic filtering, seller profiles, seller-owned products, and product offers. Categories, variants, normalized attributes, and real search remain.
 - [~] Inventory: stock, adjustments, reservations, release, and commit. Expiry, idempotency, and Saga integration remain.
 - [~] Cart: carts and cart items. Catalog price validation and checkout integration remain.
 - [~] Order: order/item persistence, status, cancellation, and events. Client prices and distributed coordination remain.
 - [~] Payment: payment records and status events. Provider integration, webhooks, authorization, capture, void, and refunds remain.
 - [~] Notification: notification persistence and order/payment consumers. Providers, preferences, device tokens, and idempotency remain.
 - [~] Delivery: shipment persistence and status APIs. Carrier integration and event-driven creation remain.
-- [~] Gateway: routes and JWT protection. Full environment configuration and authorization hardening remain.
-- [~] Mobile: Expo flows for auth, catalog, cart, checkout, orders, notifications, profile, and delivery. Wishlist is local-only.
+- [~] Gateway: routes, JWT protection, trusted identity/role propagation, role-protected seller routes, and product/media mutations. Production-only service networking and broader authorization hardening remain.
+- [~] Mobile: Expo flows for auth, catalog, cart, checkout, orders, notifications, profile, delivery, and the seller dashboard. Wishlist is local-only.
 
 ### Shared Platform
 
@@ -34,6 +34,7 @@ Last updated: 2026-11-25
 - [x] Shared event topic constants and ecommerce event payload types.
 - [x] Shared Echo middleware for request IDs, logging, recovery, timeout, CORS, validation, rate limiting, and metrics.
 - [x] Goose migration scripts per service.
+- [x] Shared MinIO/S3-compatible storage package with bucket setup, public/private policy handling, uploads, deletes, size limits, and CDN URL generation.
 - [~] Shared observability exists, but tracing, Kafka lag, outbox backlog, and Saga metrics remain.
 - [~] scripts/run-all-services.sh starts the services. Dependency readiness and per-service log files remain.
 
@@ -52,6 +53,7 @@ Last updated: 2026-11-25
 
 ### Phase 1: Catalog and search
 
+- [x] MinIO-backed image storage and CDN delivery, including product upload/replace/delete, transactional cleanup queue, retrying cleanup worker, generic owner-scoped media, and public/private bucket configuration.
 - [ ] Category tree and APIs.
 - [ ] Product variants/SKUs and normalized attributes.
 - [ ] Product change events.
@@ -97,7 +99,7 @@ Last updated: 2026-11-25
 - [ ] Saved addresses.
 - [ ] Push tokens and notification preferences.
 - [ ] Product Q&A and review moderation.
-- [ ] Seller/merchant capabilities if required.
+- [~] Seller/merchant capabilities. Seller profile, seller-owned product lifecycle, offers, role upgrade, ownership enforcement, and the mobile dashboard are implemented. Merchant approval, settlement, fulfillment, and analytics remain.
 - [ ] Search, recommendation, analytics, and admin APIs.
 
 ### Phase 6: Operations
@@ -132,7 +134,24 @@ Compensations:
 - Cancellation after authorization: void or refund payment and release inventory.
 - Delivery failure: retry shipment or create an operations task.
 
+### Seller and object storage
+
+Seller ownership is keyed by the gateway-authenticated auth-service user UUID. Gateway role checks are paired with catalog-service ownership checks. Catalog objects live under `products/{productID}`, generic media under `media/{userUUID}`, and stored object keys are persisted for safe cleanup.
+
+Enabled offers may have overlapping windows. The effective offer is the enabled offer with the most recently started window that contains the current time. This keeps a current offer active until a scheduled replacement actually starts and keeps all offer timestamps in UTC.
+
 ## Change Log
+
+### 2026-11-29
+
+- Implemented MinIO/S3-compatible image storage in `shared/storage`, with bucket policy setup, upload/delete operations, size enforcement, CDN URL generation, and tests.
+- Added catalog product image upload/replace/delete lifecycle, owner-scoped generic media upload/delete, transactional media cleanup queue, retrying cleanup worker, and the single-primary-image database constraint.
+- Added catalog seller profiles, seller-owned product creation and activation, product offers, offer enable/disable/delete, ownership-scoped public sale prices, and the seller/product-offer migrations.
+- Added auth-service role persistence, `user`/`seller`/`admin` token claims, protected `POST /api/auth/upgrade-role`, role-aware login/refresh, and old-session revocation during role upgrade.
+- Added gateway role middleware, trusted `X-User-Role` and `X-User-Jti` propagation, protected seller routes, and role-protected product/image mutations.
+- Added the mobile seller dashboard, profile seller-upgrade entry point, role-aware tab navigation, account-scoped seller queries, offer management, and public sale-price rendering.
+- Added `rule.md` with the repository architecture, security, storage, seller, mobile, testing, and change-discipline rules.
+- Verification: service and shared Go tests, handler/service authorization tests, gateway role and identity tests, auth role tests, mobile typecheck/lint, local Goose migrations, MinIO lifecycle checks, and full gateway seller flows. The flows verified `403` for a user token, `401` for the revoked pre-upgrade token, persisted seller role after login, `sale_price=900`, scheduled offers not disabling the current offer early, seller-owned deactivation, public `404` for an inactive product, forged-header rejection, `403` for a cross-seller generic product mutation, and `404` for cross-seller seller-scoped mutations.
 
 ### 2026-11-25
 

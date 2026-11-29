@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { getApiError } from "@/api/client";
-import { userApi } from "@/api/endpoints";
+import { authApi, userApi } from "@/api/endpoints";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,8 @@ export default function ProfileScreen() {
   const userError = useAuthStore((state) => state.userError);
   const loadUser = useAuthStore((state) => state.loadUser);
   const logout = useAuthStore((state) => state.logout);
+  const role = useAuthStore((state) => state.role);
+  const setSession = useAuthStore((state) => state.setSession);
   const { signedIn } = useRequireAuth();
   const [firstName, setFirstName] = useState(user?.first_name ?? "");
   const [lastName, setLastName] = useState(user?.last_name ?? "");
@@ -30,6 +32,7 @@ export default function ProfileScreen() {
   const [city, setCity] = useState(String(user?.address?.city ?? ""));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
 
   // The profile is fetched asynchronously, so the form has to be re-synced
   // once it arrives. Without this the fields stay empty because the
@@ -58,6 +61,24 @@ export default function ProfileScreen() {
       setError(getApiError(err, "Profile update failed"));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function openSellerDashboard() {
+    if (role === "seller" || role === "admin") {
+      router.push("/(tabs)/seller");
+      return;
+    }
+    setUpgrading(true);
+    setError(null);
+    try {
+      const tokens = await authApi.upgradeToSeller();
+      await setSession(tokens);
+      router.push("/(tabs)/seller");
+    } catch (err) {
+      setError(getApiError(err, "Could not enable the seller account"));
+    } finally {
+      setUpgrading(false);
     }
   }
 
@@ -93,6 +114,18 @@ export default function ProfileScreen() {
         <Input label="City" value={city} onChangeText={setCity} />
         {!!error && <Text variant="caption" style={{ color: colors.danger }}>{error}</Text>}
         <Button title="Save profile" loading={saving} onPress={save} disabled={!userId} />
+      </Card>
+      <Card style={styles.form}>
+        <Text variant="subtitle">Seller tools</Text>
+        <Text style={{ color: colors.muted }}>
+          Add products, publish or pause them, and create offers from one dashboard.
+        </Text>
+        <Button
+          title={role === "seller" || role === "admin" ? "Open seller dashboard" : "Become a seller"}
+          variant="secondary"
+          loading={upgrading}
+          onPress={openSellerDashboard}
+        />
       </Card>
       <Card style={styles.form}>
         <Text variant="subtitle">Settings</Text>

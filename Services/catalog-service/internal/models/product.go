@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"io"
 
 	"github.com/gofrs/uuid/v5"
 )
@@ -16,7 +17,10 @@ type (
 		Currency    string                 `json:"currency" db:"currency" example:"INR"`
 		CategoryID  *uuid.UUID             `json:"category_id,omitempty" db:"category_id" example:"a6c5a8d0-3c3c-4c5b-9a6c-0c9e7f4b9c5a"`
 		Brand       *string                `json:"brand,omitempty" db:"brand" example:"Apple"`
+		SellerID    *uuid.UUID             `json:"seller_id,omitempty" db:"seller_id"`
 		Attributes  map[string]interface{} `json:"attributes" db:"attributes" example:"{\"ram\":\"16GB\",\"storage\":\"512GB\",\"color\":\"Space Gray\"}"`
+		ActiveOffer *ProductOffer          `json:"active_offer,omitempty" db:"-"`
+		SalePrice   *float64               `json:"sale_price,omitempty" db:"-"`
 		IsActive    bool                   `json:"is_active" db:"is_active" example:"true"`
 		Images      []ProductImage         `json:"images,omitempty" db:"images"`
 		Review      []Review               `json:"review,omitempty" db:"review"`
@@ -26,9 +30,15 @@ type (
 	// ProductImage defines the model for product images
 	ProductImage struct {
 		Base
-		ProductID    uuid.UUID `json:"product_id" db:"product_id" example:"d9a8f0d2-9e88-4c67-b7c2-8a4c78b76d01"`
-		ImageURL     string    `json:"image_url" db:"image_url" example:"https://cdn.lahzicart.com/products/macbook-pro/main.jpg"`
-		ThumbnailURL *string   `json:"thumbnail_url,omitempty" db:"thumbnail_url" example:"https://cdn.lahzicart.com/products/macbook-pro/thumb.jpg"`
+		ProductID              uuid.UUID  `json:"product_id" db:"product_id" example:"d9a8f0d2-9e88-4c67-b7c2-8a4c78b76d01"`
+		ImageURL               string     `json:"image_url" db:"image_url" example:"https://cdn.lahzicart.com/products/macbook-pro/main.jpg"`
+		ThumbnailURL           *string    `json:"thumbnail_url,omitempty" db:"thumbnail_url" example:"https://cdn.lahzicart.com/products/macbook-pro/thumb.jpg"`
+		StorageKey             *string    `json:"-" db:"storage_key"`
+		ThumbnailStorageKey    *string    `json:"-" db:"thumbnail_storage_key"`
+		MediaObjectID          *uuid.UUID `json:"-" db:"media_object_id"`
+		ThumbnailMediaObjectID *uuid.UUID `json:"-" db:"thumbnail_media_object_id"`
+		MediaOwnerID           *uuid.UUID `json:"-" db:"-"`
+		MediaAdmin             bool       `json:"-" db:"-"`
 
 		IsPrimary    bool `json:"is_primary" db:"is_primary" example:"true"`
 		DisplayOrder int  `json:"display_order" db:"display_order" example:"1"`
@@ -63,8 +73,9 @@ type (
 		Currency    string                 `json:"currency" example:"INR"`
 		CategoryID  *uuid.UUID             `json:"category_id,omitempty" example:"a6c5a8d0-3c3c-4c5b-9a6c-0c9e7f4b9c5a"`
 		Brand       *string                `json:"brand,omitempty" example:"Apple"`
+		SellerID    *uuid.UUID             `json:"-" db:"seller_id"`
 		Attributes  map[string]interface{} `json:"attributes" example:"{\"ram\":\"16GB\",\"storage\":\"512GB\"}"`
-		IsActive    bool                   `json:"is_active" example:"true"`
+		IsActive    *bool                  `json:"is_active,omitempty" example:"true"`
 	} // @name CreateProductInput
 
 	// UpdateProductInput defines the model for update product
@@ -76,7 +87,7 @@ type (
 		CategoryID  *uuid.UUID             `json:"category_id,omitempty" example:"a6c5a8d0-3c3c-4c5b-9a6c-0c9e7f4b9c5a"`
 		Brand       *string                `json:"brand,omitempty" example:"Apple"`
 		Attributes  map[string]interface{} `json:"attributes,omitempty" example:"{\"ram\":\"32GB\",\"storage\":\"1TB\"}"`
-		IsActive    bool                   `json:"is_active,omitempty" example:"true"`
+		IsActive    *bool                  `json:"is_active,omitempty" example:"true"`
 	} // @name UpdateProductInput
 
 	// CreateReviewInput defines the model for CreateReviewInput
@@ -97,19 +108,52 @@ type (
 	} // @name UpdateReviewInput
 	// CreateProductImageInput defines the model for CreateProductImage
 	CreateProductImageInput struct {
-		ProductID    uuid.UUID `json:"product_id" example:"d9a8f0d2-9e88-4c67-b7c2-8a4c78b76d01"`
-		ImageURL     string    `json:"image_url" example:"https://cdn.lahzicart.com/products/macbook-pro/main.jpg"`
-		ThumbnailURL *string   `json:"thumbnail_url,omitempty" example:"https://cdn.lahzicart.com/products/macbook-pro/thumb.jpg"`
-		IsPrimary    bool      `json:"is_primary" example:"true"`
-		DisplayOrder int       `json:"display_order" example:"1"`
+		ProductID    uuid.UUID  `json:"product_id" example:"d9a8f0d2-9e88-4c67-b7c2-8a4c78b76d01"`
+		ImageURL     string     `json:"image_url" example:"https://cdn.lahzicart.com/products/macbook-pro/main.jpg"`
+		ThumbnailURL *string    `json:"thumbnail_url,omitempty" example:"https://cdn.lahzicart.com/products/macbook-pro/thumb.jpg"`
+		IsPrimary    bool       `json:"is_primary" example:"true"`
+		DisplayOrder int        `json:"display_order" example:"1"`
+		MediaOwnerID *uuid.UUID `json:"-" db:"-"`
+		MediaAdmin   bool       `json:"-" db:"-"`
 	} // @name CreateProductImageInput
+
+	// UploadProductImageInput defines a multipart product image upload.
+	UploadProductImageInput struct {
+		ProductID            uuid.UUID
+		Image                io.Reader
+		ImageSize            int64
+		ImageContentType     string
+		ImageExtension       string
+		Thumbnail            io.Reader
+		ThumbnailSize        int64
+		ThumbnailContentType string
+		ThumbnailExtension   string
+		IsPrimary            bool
+		DisplayOrder         int
+	} // @name UploadProductImageInput
+
+	// ReplaceProductImageInput defines a multipart replacement for a product image.
+	ReplaceProductImageInput struct {
+		Image                io.Reader
+		ImageSize            int64
+		ImageContentType     string
+		ImageExtension       string
+		Thumbnail            io.Reader
+		ThumbnailSize        int64
+		ThumbnailContentType string
+		ThumbnailExtension   string
+		IsPrimary            *bool
+		DisplayOrder         *int
+	} // @name ReplaceProductImageInput
 
 	// UpdateProductImageInput Defines the model for UpdateProductImageInput
 	UpdateProductImageInput struct {
-		ImageURL     string  `json:"image_url" example:"https://cdn.lahzicart.com/products/macbook-pro/main.jpg"`
-		ThumbnailURL *string `json:"thumbnail_url,omitempty" example:"https://cdn.lahzicart.com/products/macbook-pro/thumb.jpg"`
-		IsPrimary    bool    `json:"is_primary" example:"true"`
-		DisplayOrder int     `json:"display_order" example:"1"`
+		ImageURL     string     `json:"image_url" example:"https://cdn.lahzicart.com/products/macbook-pro/main.jpg"`
+		ThumbnailURL *string    `json:"thumbnail_url,omitempty" example:"https://cdn.lahzicart.com/products/macbook-pro/thumb.jpg"`
+		IsPrimary    bool       `json:"is_primary" example:"true"`
+		DisplayOrder int        `json:"display_order" example:"1"`
+		MediaOwnerID *uuid.UUID `json:"-" db:"-"`
+		MediaAdmin   bool       `json:"-" db:"-"`
 	} // @name UpdateProductImageInput
 	// FilterInput models  defines the fields that can use to filter the products
 	FilterInput struct {
@@ -123,12 +167,15 @@ type (
 type (
 	// ProductRepository defines the methods that any product Repository implements
 	ProductRepository interface {
+		MediaCleanupRepository
 		// Save Product save the records into database
 		SaveProduct(ctx context.Context, in *Product) (err error)
 		// Update updates the existing product
 		UpdateProduct(ctx context.Context, in *Product) (err error)
 		// GetProductById returns product by id
 		GetProductById(ctx context.Context, id uuid.UUID) (result Product, err error)
+		// GetProductOwnerID returns the auth-service user that owns a product.
+		GetProductOwnerID(ctx context.Context, id uuid.UUID) (ownerID uuid.UUID, err error)
 		// Get All Prodducts return product with pagination
 		GetAllProducts(ctx context.Context, limit, offset int64) (total int64, result []Product, err error)
 		// SaveReview save the review crosponding to Product
@@ -164,10 +211,16 @@ type (
 		SaveProduct(in CreateProductInput) (result Product, err error)
 		// GetProductByID  return the product by id
 		GetProductByID(id uuid.UUID) (result Product, err error)
+		// GetProductOwnerID returns the auth-service user that owns a product.
+		GetProductOwnerID(ctx context.Context, id uuid.UUID) (ownerID uuid.UUID, err error)
 		// SaveReview save the
 		SaveReview(in CreateReviewInput) (result Product, err error)
 		// SaveProductImage saves an image for a product
 		SaveProductImage(in CreateProductImageInput) (result ProductImage, err error)
+		// UploadProductImage stores an image in object storage and saves its CDN URL.
+		UploadProductImage(ctx context.Context, in UploadProductImageInput) (result ProductImage, err error)
+		// ReplaceProductImage replaces an image in object storage and saves its CDN URL.
+		ReplaceProductImage(ctx context.Context, id uuid.UUID, in ReplaceProductImageInput) (result ProductImage, err error)
 		// GetRevicwForProduct return reviews of  product
 		GetReviewForProduct(productId uuid.UUID) (result []Product, err error)
 		// GetProducts restuns the all products
@@ -184,6 +237,8 @@ type (
 		FindProductById(id uuid.UUID) (result Product, err error)
 		// FindProductImagesByProductId return the images of product
 		FindProductImagesByProductId(productID uuid.UUID) (result []ProductImage, err error)
+		// FindProductImageByID returns one product image.
+		FindProductImageByID(ctx context.Context, id uuid.UUID) (result ProductImage, err error)
 		// FindReviewForProduct return the review of the product
 		FindReviewForProduct(productID uuid.UUID) (result []Review, err error)
 		// GetReviewByID returns a review by id

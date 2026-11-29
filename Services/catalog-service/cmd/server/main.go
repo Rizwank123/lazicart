@@ -16,6 +16,7 @@ import (
 	"github.com/Rizwank123/LahziCart/catalog-service/internal/service"
 	sharedmw "github.com/Rizwank123/LahziCart/shared/middleware"
 	"github.com/Rizwank123/LahziCart/shared/observability"
+	objectstorage "github.com/Rizwank123/LahziCart/shared/storage"
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 )
@@ -40,10 +41,42 @@ func main() {
 	}
 	defer pool.Close()
 
+	objectStorageCtx, cancelObjectStorage := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelObjectStorage()
+	objectStore, err := objectstorage.NewMinIO(objectStorageCtx, objectstorage.Config{
+		Endpoint:      cfg.MinIOEndpoint,
+		AccessKey:     cfg.MinIOAccessKey,
+		SecretKey:     cfg.MinIOSecretKey,
+		Bucket:        cfg.MinIOBucket,
+		PublicURL:     cfg.MinIOPublicURL,
+		UseSSL:        cfg.MinIOUseSSL,
+		PublicBucket:  cfg.MinIOPublicBucket,
+		MaxUploadSize: cfg.MinIOMaxUploadSize,
+		AutoProvision: cfg.MinIOAutoProvision,
+	})
+	if err != nil {
+		logger.Fatal("failed to initialize object storage", zap.Error(err))
+	}
+
 	productRepo := repository.NewProductRepository(pool)
-	productService := service.NewProductService(productRepo, logger)
-	productHandler := handler.NewProductHandler(productService)
-	productRouter := router.NewProductRouter(productHandler)
+	appCtx, cancelApp := context.WithCancel(context.Background())
+	defer cancelApp()
+	mediaCleanupService := service.NewMediaCleanupService(productRepo, objectStore, logger)
+	go mediaCleanupService.Run(appCtx)
+
+	productService := service.NewProductService(productRepo, logger, objectStore)
+	productHandler := handler.NewProductHandler(productService, cfg.MinIOMaxUploadSize)
+	productRouter := router.NewProductRouter(productHandler, cfg.IdentitySharedSecret)
+
+	sellerRepo := repository.NewSellerRepository(pool)
+	sellerService := service.NewSellerService(sellerRepo, productService)
+	sellerHandler := handler.NewSellerHandler(sellerService)
+	sellerRouter := router.NewSellerRouter(sellerHandler, cfg.IdentitySharedSecret)
+
+	mediaRepo := repository.NewMediaRepository(pool)
+	mediaService := service.NewMediaService(objectStore, mediaRepo, logger)
+	mediaHandler := handler.NewMediaHandler(mediaService, cfg.MinIOMaxUploadSize)
+	mediaRouter := router.NewMediaRouter(mediaHandler, cfg.IdentitySharedSecret)
 
 	e := echo.New()
 	e.Use(observability.TracingMiddleware("catalog-service"))
@@ -55,6 +88,8 @@ func main() {
 	e.Use(sharedmw.NewCORSMiddleware(sharedmw.DefaultCORSConfig()))
 
 	productRouter.RegisterRoutes(e)
+	sellerRouter.RegisterRoutes(e)
+	mediaRouter.RegisterRoutes(e)
 	e.GET("/health", func(c echo.Context) error {
 		return c.String(http.StatusOK, "OK")
 	})
@@ -69,6 +104,7 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
+	cancelApp()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

@@ -24,14 +24,16 @@ func (p *PgxAuthRepository) CreateUserAuth(ctx context.Context, userAuth *models
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	q := `INSERT INTO user_auth (email, phone, password, is_active) VALUES ($1, $2, $3, $4) RETURNING id, created_at, updated_at`
+	q := `INSERT INTO user_auth (email, phone, password, is_active, role)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, created_at, updated_at`
 	tx, err := p.pgxPool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err != nil {
-			tx.Rollback(ctx)
+			_ = tx.Rollback(ctx)
 		}
 	}()
 	args := []interface{}{
@@ -39,11 +41,15 @@ func (p *PgxAuthRepository) CreateUserAuth(ctx context.Context, userAuth *models
 		userAuth.Phone,
 		userAuth.Password,
 		userAuth.IsActive,
+		userAuth.Role,
 	}
-	tx.QueryRow(ctx, q, args...).Scan(&userAuth.ID, &userAuth.CreatedAt, &userAuth.UpdatedAt)
-	tx.Commit(ctx)
-
-	return err
+	if err = tx.QueryRow(ctx, q, args...).Scan(&userAuth.ID, &userAuth.CreatedAt, &userAuth.UpdatedAt); err != nil {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	return nil
 
 }
 
@@ -62,7 +68,7 @@ func (p *PgxAuthRepository) GetUserAuthByEmail(ctx context.Context, email string
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	q := `SELECT * FROM user_auth WHERE email = $1`
+	q := `SELECT * FROM user_auth WHERE email = $1 AND deleted_at IS NULL`
 	log.Println("q", q, email)
 	var rows pgx.Rows
 	rows, err := p.pgxPool.Query(ctx, q, email)
@@ -83,7 +89,7 @@ func (p *PgxAuthRepository) GetUserAuthById(ctx context.Context, id uuid.UUID) (
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	q := `SELECT * FROM user_auth WHERE id = $1`
+	q := `SELECT * FROM user_auth WHERE id = $1 AND deleted_at IS NULL`
 
 	var rows pgx.Rows
 	rows, err := p.pgxPool.Query(ctx, q, id)
@@ -106,7 +112,7 @@ func (p *PgxAuthRepository) GetUserAuthByPhone(ctx context.Context, phone string
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	q := `SELECT id, email, phone, password, is_active, created_at, updated_at FROM user_auth WHERE phone = $1`
+	q := `SELECT id, email, phone, password, is_active, role, created_at, updated_at FROM user_auth WHERE phone = $1 AND deleted_at IS NULL`
 
 	var rows pgx.Rows
 	rows, err := p.pgxPool.Query(ctx, q, phone)
@@ -129,9 +135,24 @@ func (p *PgxAuthRepository) UpdateUserAuth(ctx context.Context, userAuth *models
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	q := `UPDATE user_auth SET email = $1, phone = $2, password = $3, is_active = $4 WHERE id = $5`
-	_, err := p.pgxPool.Exec(ctx, q, userAuth.Email, userAuth.Phone, userAuth.Password, userAuth.IsActive, userAuth.ID)
+	q := `UPDATE user_auth SET email = $1, phone = $2, password = $3, is_active = $4, role = $5 WHERE id = $6`
+	_, err := p.pgxPool.Exec(ctx, q, userAuth.Email, userAuth.Phone, userAuth.Password, userAuth.IsActive, userAuth.Role, userAuth.ID)
 	return err
+}
+
+// UpdateUserRole implements [models.AuthRepository].
+func (p *PgxAuthRepository) UpdateUserRole(ctx context.Context, id uuid.UUID, role string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	result, err := p.pgxPool.Exec(ctx, `UPDATE user_auth SET role = $1, updated_at = NOW() WHERE id = $2`, role, id)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // DisableUserAuth implements [models.AuthRepository].

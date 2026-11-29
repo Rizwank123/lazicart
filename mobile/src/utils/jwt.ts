@@ -7,10 +7,22 @@ type Claims = {
   exp?: number;
 };
 
+export type UserRole = "user" | "seller" | "admin";
+
 export function decodeUserId(token?: string | null) {
   if (!token) return null;
   try {
     return jwtDecode<Claims>(token).sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function decodeRole(token?: string | null): UserRole | null {
+  if (!token) return null;
+  try {
+    const role = jwtDecode<Claims>(token).role;
+    return role === "seller" || role === "admin" ? role : "user";
   } catch {
     return null;
   }
