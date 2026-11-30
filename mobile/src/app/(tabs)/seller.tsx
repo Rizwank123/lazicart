@@ -15,6 +15,7 @@ import { useSellerMutations, useSellerOffers, useSellerProducts, useSellerProfil
 import { useAuthStore } from "@/store/auth-store";
 import type { Product } from "@/types/api";
 import { formatMoney } from "@/utils/format";
+import { localDateString, offerWindow } from "@/utils/offer-date";
 
 type SellerTab = "products" | "offers";
 type SellerForm = "none" | "product" | "offer";
@@ -131,12 +132,7 @@ export default function SellerDashboardScreen() {
       return;
     }
     try {
-      const startsAt = offerDate(offerStartsAt, false);
-      const endsAt = offerDate(offerEndsAt, true);
-      if (new Date(endsAt).getTime() <= new Date(startsAt).getTime()) {
-        setError("The offer end date must be after its start date");
-        return;
-      }
+      const { startsAt, endsAt } = offerWindow(offerStartsAt, offerEndsAt);
       await mutations.createOffer.mutateAsync({
         product_id: selectedProductID,
         title: offerTitle.trim(),
@@ -421,34 +417,6 @@ function todayAfterDays(days: number) {
   const date = new Date();
   date.setDate(date.getDate() + days);
   return localDateString(date);
-}
-
-function localDateString(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function offerDate(value: string, endOfDay: boolean) {
-  const normalized = value.trim();
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalized);
-  if (!match) {
-    throw new Error("Offer dates must use YYYY-MM-DD");
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(year, month - 1, day, endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0);
-  if (
-    Number.isNaN(date.getTime()) ||
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    throw new Error("Offer date is not a valid calendar date");
-  }
-  return date.toISOString();
 }
 
 const styles = StyleSheet.create({

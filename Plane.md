@@ -246,7 +246,7 @@ Seller API:
     DELETE /api/seller/offers/{id}
     POST   /api/auth/upgrade-role
 
-Acceptance: seller records are scoped to the authenticated auth-service user, cross-seller mutations are rejected, inactive products disappear from public reads, and the effective sale price is returned by public product APIs. A scheduled replacement becomes effective when its start time is reached without disabling the current offer early.
+Acceptance: seller records are scoped to the authenticated auth-service user, cross-seller mutations are rejected, inactive products disappear from public reads, and the effective sale price is returned by public product APIs. A scheduled replacement becomes effective when its start time is reached without disabling the current offer early. Mobile offer dates use local calendar days, reject impossible dates, and are sent as UTC timestamps.
 
 ### Phase 6: Production operations
 
@@ -254,7 +254,7 @@ Priority: P1
 
 - [ ] Distributed tracing and Kafka lag metrics.
 - [ ] Dashboards and alerts for outbox backlog, DLQ growth, reservation expiry, payment failures, and zero-result search spikes.
-- [ ] Secrets management; remove development credentials from committed environment files.
+- [ ] Secrets management; remove development credentials from committed environment files. Local MinIO Compose no longer ships default credentials, but committed service `.env` files still contain development secrets.
 - [ ] CI for formatting, tests, migration checks, security scanning, and container builds.
 - [ ] Deployment manifests and environment-specific configuration.
 - [ ] Load tests for search, reservation, and checkout.

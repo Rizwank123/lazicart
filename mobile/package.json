@@ -10,6 +10,7 @@
     "web": "node scripts/start-web.js",
     "api-proxy": "node scripts/dev-api-proxy.js",
     "lint": "expo lint",
+    "test": "node --test --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -54,6 +55,7 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
+    "@types/node": "^25.9.12",
     "@types/react": "~19.2.2",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~55.0.1",

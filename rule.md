@@ -68,6 +68,7 @@ These rules apply to every change in this repository. They describe the required
 - Store access and refresh tokens only through the token-storage service. Decode only claims needed by the client; never trust a client-decoded role for a privileged operation.
 - Display server-provided sale prices and offer state. Do not calculate a different catalog price in the client.
 - Keep forms usable on small screens and show actionable API errors.
+- Pure mobile helpers are covered by `node:test` unit tests under `mobile/src`. Offer dates use local calendar days, reject impossible dates, and are sent as UTC timestamps.
 
 ## 8. Testing and verification
 
@@ -83,6 +84,7 @@ go vet ./...
 cd mobile
 npm run typecheck
 npm run lint
+npm test
 
 # Repository and configuration
 git diff --check
