@@ -10,6 +10,9 @@
 # Local MinIO data
 .minio-data/
 
+# Seeded test credentials and tokens
+scripts/seed-output.json
+
 # Logs and crash dumps
 *.log
 *.out

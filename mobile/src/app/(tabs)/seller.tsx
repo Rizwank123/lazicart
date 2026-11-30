@@ -1,3 +1,6 @@
+import { Image } from "expo-image";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
@@ -19,6 +22,7 @@ import { localDateString, offerWindow } from "@/utils/offer-date";
 
 type SellerTab = "products" | "offers";
 type SellerForm = "none" | "product" | "offer";
+type PickedImage = { uri: string; name: string; type: string };
 
 export default function SellerDashboardScreen() {
   const { colors } = useAppTheme();
@@ -41,6 +45,7 @@ export default function SellerDashboardScreen() {
   const [productPrice, setProductPrice] = useState("");
   const [productCurrency, setProductCurrency] = useState("INR");
   const [productBrand, setProductBrand] = useState("");
+  const [productImage, setProductImage] = useState<PickedImage | null>(null);
 
   const [selectedProductID, setSelectedProductID] = useState("");
   const [offerTitle, setOfferTitle] = useState("");
@@ -72,11 +77,13 @@ export default function SellerDashboardScreen() {
     setTab(nextTab);
     setForm("none");
     setError(null);
+    setProductImage(null);
   }
 
   function cancelForm() {
     setForm("none");
     setError(null);
+    setProductImage(null);
   }
 
   async function createProfile() {
@@ -98,17 +105,21 @@ export default function SellerDashboardScreen() {
       return;
     }
     try {
-      await mutations.createProduct.mutateAsync({
+      const product = await mutations.createProduct.mutateAsync({
         name: productName.trim(),
         description: productDescription.trim() || undefined,
         price,
         currency: productCurrency.trim().toUpperCase() || "INR",
         brand: productBrand.trim() || undefined,
       });
+      if (productImage) {
+        await mutations.uploadProductImage.mutateAsync({ productId: product.id, file: productImage });
+      }
       setProductName("");
       setProductDescription("");
       setProductPrice("");
       setProductBrand("");
+      setProductImage(null);
       setForm("none");
     } catch (err) {
       setError(getApiError(err, "Could not add the product"));
@@ -156,6 +167,46 @@ export default function SellerDashboardScreen() {
       await mutations.setProductStatus.mutateAsync({ id: product.id, isActive });
     } catch (err) {
       setError(getApiError(err, "Could not update the product"));
+    }
+  }
+
+  async function pickImage(): Promise<PickedImage | null> {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setError("Photo library access is required to add a product image");
+      return null;
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.9,
+    });
+    if (picked.canceled || !picked.assets?.length) return null;
+    const source = picked.assets[0];
+    // The catalog only accepts JPEG, PNG, WebP, GIF and AVIF, so the picked
+    // asset is converted to JPEG before it is uploaded.
+    const rendered = await ImageManipulator.manipulate(source.uri).renderAsync();
+    const prepared = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
+    return { uri: prepared.uri, name: "product-image.jpg", type: "image/jpeg" };
+  }
+
+  async function chooseProductImage() {
+    setError(null);
+    try {
+      const image = await pickImage();
+      if (image) setProductImage(image);
+    } catch (err) {
+      setError(getApiError(err, "Could not read the selected image"));
+    }
+  }
+
+  async function addProductImage(product: Product) {
+    setError(null);
+    try {
+      const image = await pickImage();
+      if (!image) return;
+      await mutations.uploadProductImage.mutateAsync({ productId: product.id, file: image });
+    } catch (err) {
+      setError(getApiError(err, "Could not add the product image"));
     }
   }
 
@@ -247,8 +298,32 @@ export default function SellerDashboardScreen() {
           <Input label="Price" value={productPrice} onChangeText={setProductPrice} keyboardType="decimal-pad" placeholder="0.00" />
           <Input label="Currency" value={productCurrency} onChangeText={setProductCurrency} autoCapitalize="characters" />
           <Input label="Brand" value={productBrand} onChangeText={setProductBrand} placeholder="Brand" />
+          <Text variant="caption" style={{ color: colors.muted }}>Product image</Text>
+          <View style={styles.imageField}>
+            {productImage ? (
+              <Image source={{ uri: productImage.uri }} style={styles.imagePreview} contentFit="cover" />
+            ) : (
+              <View style={[styles.imagePreview, styles.imagePlaceholder, { backgroundColor: colors.surfaceMuted }]}>
+                <Text variant="caption" style={{ color: colors.muted }}>No image selected</Text>
+              </View>
+            )}
+            <View style={styles.imageActions}>
+              <Button
+                title={productImage ? "Replace image" : "Choose image"}
+                variant="secondary"
+                onPress={chooseProductImage}
+              />
+              {productImage ? (
+                <Button title="Remove" variant="ghost" onPress={() => setProductImage(null)} />
+              ) : null}
+            </View>
+          </View>
           {!!error && <Text variant="caption" style={{ color: colors.danger }}>{error}</Text>}
-          <Button title="Save product" loading={mutations.createProduct.isPending} onPress={createProduct} />
+          <Button
+            title="Save product"
+            loading={mutations.createProduct.isPending || mutations.uploadProductImage.isPending}
+            onPress={createProduct}
+          />
           <Button title="Cancel" variant="ghost" onPress={cancelForm} />
         </Card>
       )}
@@ -319,22 +394,36 @@ export default function SellerDashboardScreen() {
           <ErrorState body="Seller products could not be loaded." onRetry={productsQuery.refetch} />
         ) : products.length ? (
           <View style={styles.list}>
-            {products.map((product) => (
-              <Card key={product.id} style={styles.rowCard}>
-                <View style={styles.rowBody}>
-                  <Text variant="subtitle">{product.name}</Text>
-                  <Text variant="caption" style={{ color: colors.muted }}>
-                    {formatMoney(product.price, product.currency)} · {product.is_active ? "Active" : "Inactive"}
-                  </Text>
-                </View>
-                <Switch
-                  value={product.is_active}
-                  disabled={mutations.setProductStatus.isPending}
-                  onValueChange={(value) => toggleProduct(product, value)}
-                  trackColor={{ false: colors.border, true: colors.primary }}
-                />
-              </Card>
-            ))}
+            {products.map((product) => {
+              const image = product.images?.find((item) => item.is_primary) ?? product.images?.[0];
+              const imageUrl = image?.thumbnail_url || image?.image_url;
+              return (
+                <Card key={product.id} style={styles.rowCard}>
+                  <Pressable onPress={() => addProductImage(product)} style={[styles.thumb, { backgroundColor: colors.surfaceMuted }]}>
+                    {imageUrl ? (
+                      <Image source={{ uri: imageUrl }} style={styles.thumbImage} contentFit="cover" transition={180} />
+                    ) : (
+                      <Text variant="caption" style={{ color: colors.muted }}>Add</Text>
+                    )}
+                  </Pressable>
+                  <View style={styles.rowBody}>
+                    <Text variant="subtitle">{product.name}</Text>
+                    <Text variant="caption" style={{ color: colors.muted }}>
+                      {formatMoney(product.price, product.currency)} · {product.is_active ? "Active" : "Inactive"}
+                    </Text>
+                    <Text variant="caption" style={{ color: colors.muted }}>
+                      {imageUrl ? "Tap the image to add another" : "Tap to add a product image"}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={product.is_active}
+                    disabled={mutations.setProductStatus.isPending}
+                    onValueChange={(value) => toggleProduct(product, value)}
+                    trackColor={{ false: colors.border, true: colors.primary }}
+                  />
+                </Card>
+              );
+            })}
           </View>
         ) : (
           <EmptyState title="No products yet" body="Add your first product to start selling." />
@@ -433,5 +522,11 @@ const styles = StyleSheet.create({
   discountType: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 8 },
   list: { gap: 10, marginTop: 14 },
   rowCard: { flexDirection: "row", alignItems: "center", gap: 12 },
+  thumb: { width: 56, height: 56, borderRadius: 8, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  thumbImage: { width: "100%", height: "100%" },
+  imageField: { flexDirection: "row", alignItems: "center", gap: 12 },
+  imagePreview: { width: 96, height: 96, borderRadius: 8 },
+  imagePlaceholder: { alignItems: "center", justifyContent: "center" },
+  imageActions: { flex: 1, gap: 8 },
   rowBody: { flex: 1, gap: 4 },
 });

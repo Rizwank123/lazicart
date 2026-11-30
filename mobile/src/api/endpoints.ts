@@ -12,6 +12,7 @@ import type {
   Order,
   Payment,
   Product,
+  ProductImage,
   ProductOffer,
   RegisterPayload,
   Review,
@@ -53,6 +54,15 @@ export const productApi = {
   reviews: (id: UUID) => unwrap<Review[]>(api.get<ApiResponse<Review[]>>(`/api/products/${id}/reviews`)),
   addReview: (payload: { product_id: UUID; user_id: UUID; rating: number; comment?: string }) =>
     unwrap<Product>(api.post<ApiResponse<Product>>("/api/products/reviews", payload)),
+  uploadImage: (productId: UUID, file: { uri: string; name: string; type: string }) => {
+    const form = new FormData();
+    form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+    return unwrap<ProductImage>(
+      api.post<ApiResponse<ProductImage>>(`/api/products/${productId}/images`, form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      }),
+    );
+  },
 };
 
 export const sellerApi = {

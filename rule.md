@@ -69,6 +69,7 @@ These rules apply to every change in this repository. They describe the required
 - Display server-provided sale prices and offer state. Do not calculate a different catalog price in the client.
 - Keep forms usable on small screens and show actionable API errors.
 - Pure mobile helpers are covered by `node:test` unit tests under `mobile/src`. Offer dates use local calendar days, reject impossible dates, and are sent as UTC timestamps.
+- Product images are picked with `expo-image-picker` and converted to JPEG with `expo-image-manipulator` before upload, because the catalog only accepts JPEG, PNG, WebP, GIF and AVIF.
 
 ## 8. Testing and verification
 

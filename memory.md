@@ -154,6 +154,8 @@ Enabled offers may have overlapping windows. The effective offer is the enabled 
 - Verification: service and shared Go tests, handler/service authorization tests, gateway role and identity tests, auth role tests, mobile typecheck/lint/unit tests, local Goose migrations, MinIO lifecycle checks, and full gateway seller flows. The flows verified `403` for a user token, `401` for the revoked pre-upgrade token, persisted seller role after login, `sale_price=900`, scheduled offers not disabling the current offer early, seller-owned deactivation, public `404` for an inactive product, forged-header rejection, `403` for a cross-seller generic product mutation, and `404` for cross-seller seller-scoped mutations.
 - Hardened local MinIO Compose: pinned `minio/minio` and `minio/mc` release tags, removed default credentials, and kept the S3/console listeners on `127.0.0.1`.
 - Extracted the mobile offer-date helpers into `mobile/src/utils/offer-date.ts` and added `node:test` coverage for malformed dates, impossible calendar dates, leap days, local-day to UTC conversion, and reversed offer windows.
+- Added `scripts/seed-seller-demo.sh` to create seller accounts, seller profiles, products, product images and offers through the gateway; `--list` re-prints the last seeded data. Credentials are written to the git-ignored `scripts/seed-output.json`.
+- Added mobile product image upload: `productApi.uploadImage` posts multipart data to `POST /api/products/{id}/images`, the seller dashboard picks a photo with `expo-image-picker`, converts it to JPEG with `expo-image-manipulator` and shows the primary image thumbnail next to each product.
 
 ### 2026-11-25
 

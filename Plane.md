@@ -246,7 +246,7 @@ Seller API:
     DELETE /api/seller/offers/{id}
     POST   /api/auth/upgrade-role
 
-Acceptance: seller records are scoped to the authenticated auth-service user, cross-seller mutations are rejected, inactive products disappear from public reads, and the effective sale price is returned by public product APIs. A scheduled replacement becomes effective when its start time is reached without disabling the current offer early. Mobile offer dates use local calendar days, reject impossible dates, and are sent as UTC timestamps.
+Acceptance: seller records are scoped to the authenticated auth-service user, cross-seller mutations are rejected, inactive products disappear from public reads, and the effective sale price is returned by public product APIs. A scheduled replacement becomes effective when its start time is reached without disabling the current offer early. Mobile offer dates use local calendar days, reject impossible dates, and are sent as UTC timestamps. Sellers can upload product images from the mobile dashboard and see them on the product card and detail page.
 
 ### Phase 6: Production operations
 
