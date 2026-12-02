@@ -3,9 +3,10 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Switch, View } from "react-native";
 
 import { getApiError } from "@/api/client";
+import type { UploadFile } from "@/api/endpoints";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -22,7 +23,7 @@ import { localDateString, offerWindow } from "@/utils/offer-date";
 
 type SellerTab = "products" | "offers";
 type SellerForm = "none" | "product" | "offer";
-type PickedImage = { uri: string; name: string; type: string };
+type PickedImage = UploadFile;
 
 export default function SellerDashboardScreen() {
   const { colors } = useAppTheme();
@@ -182,6 +183,20 @@ export default function SellerDashboardScreen() {
     });
     if (picked.canceled || !picked.assets?.length) return null;
     const source = picked.assets[0];
+
+    if (Platform.OS === "web") {
+      // The browser can only upload a real File/Blob, so the picked file is
+      // used as it is instead of a React Native file descriptor.
+      const pickedFile = source.file ? ((await source.file) as unknown as Blob | undefined) : undefined;
+      const file = pickedFile ?? (await (await fetch(source.uri)).blob());
+      return {
+        uri: source.uri,
+        name: source.fileName ?? "product-image.jpg",
+        type: source.mimeType ?? file.type ?? "image/jpeg",
+        file,
+      };
+    }
+
     // The catalog only accepts JPEG, PNG, WebP, GIF and AVIF, so the picked
     // asset is converted to JPEG before it is uploaded.
     const rendered = await ImageManipulator.manipulate(source.uri).renderAsync();

@@ -23,6 +23,19 @@ import type {
   UUID,
 } from "@/types/api";
 
+/**
+ * A file that is about to be uploaded.
+ *
+ * `file` holds the browser File/Blob and is only set on web. React Native
+ * uploads the `uri`, `name` and `type` descriptor instead.
+ */
+export type UploadFile = {
+  uri: string;
+  name: string;
+  type: string;
+  file?: Blob;
+};
+
 export const authApi = {
   register: (payload: RegisterPayload) => unwrap<AuthUser>(api.post<ApiResponse<AuthUser>>("/api/auth/register", payload)),
   login: (email: string, password: string) =>
@@ -54,12 +67,19 @@ export const productApi = {
   reviews: (id: UUID) => unwrap<Review[]>(api.get<ApiResponse<Review[]>>(`/api/products/${id}/reviews`)),
   addReview: (payload: { product_id: UUID; user_id: UUID; rating: number; comment?: string }) =>
     unwrap<Product>(api.post<ApiResponse<Product>>("/api/products/reviews", payload)),
-  uploadImage: (productId: UUID, file: { uri: string; name: string; type: string }) => {
+  uploadImage: (productId: UUID, file: UploadFile) => {
     const form = new FormData();
-    form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+    // On the web the browser only accepts a real File/Blob, while React
+    // Native expects a file descriptor object. The platform picks the right
+    // representation from the picked asset.
+    const part = file.file ?? ({ uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+    form.append("file", part, file.name);
     return unwrap<ProductImage>(
       api.post<ApiResponse<ProductImage>>(`/api/products/${productId}/images`, form, {
+        // Axios drops this header in the browser and React Native replaces it
+        // with the multipart content type that carries the boundary.
         headers: { "Content-Type": "multipart/form-data" },
+        timeout: 60_000,
       }),
     );
   },

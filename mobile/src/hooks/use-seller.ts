@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { sellerApi, productApi } from "@/api/endpoints";
+import { sellerApi, productApi, type UploadFile } from "@/api/endpoints";
 import { useAuthStore } from "@/store/auth-store";
 import type { Product, ProductOffer } from "@/types/api";
 
@@ -98,8 +98,7 @@ export function useSellerMutations() {
   });
 
   const uploadProductImage = useMutation({
-    mutationFn: ({ productId, file }: { productId: string; file: { uri: string; name: string; type: string } }) =>
-      productApi.uploadImage(productId, file),
+    mutationFn: ({ productId, file }: { productId: string; file: UploadFile }) => productApi.uploadImage(productId, file),
     onSuccess: invalidateSeller,
   });
 
