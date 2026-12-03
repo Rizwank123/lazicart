@@ -58,7 +58,16 @@ These rules apply to every change in this repository. They describe the required
 - Offer windows use `starts_at < ends_at`. The effective offer is the enabled offer with the most recently started window that contains the current time. This allows a future replacement without removing the current offer early.
 - A later product price reduction must not make a fixed discount produce a negative price.
 
-## 7. Mobile client
+## 7. Payment
+
+- Supported payment providers: `cod` (Cash on Delivery) and `razorpay` (test mode).
+- COD payments are created with status `pending` and are marked `succeeded` on delivery confirmation.
+- Razorpay payments require `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`; test credentials must be suffixed with `_test_`.
+- Razorpay webhooks use HMAC-SHA256 signature verification with `X-Razorpay-Signature` header; the webhook route bypasses JWT auth.
+- Payment status transitions: `pending` → `succeeded`/`failed`. `succeeded` publishes `payment.succeeded`; `failed` publishes `payment.failed`.
+- Idempotency keys prevent duplicate payment creation on retry.
+
+## 8. Mobile client
 
 - The mobile app uses Expo SDK `55`, Expo Router, React Query, Zustand, Axios, and React Hook Form. Do not replace these with another navigation or server-state pattern without an explicit plan.
 - Before changing Expo or Expo Router APIs, read the exact SDK 55 documentation at `https://docs.expo.dev/versions/v55.0.0/` and the relevant versioned page.
@@ -70,6 +79,7 @@ These rules apply to every change in this repository. They describe the required
 - Keep forms usable on small screens and show actionable API errors.
 - Pure mobile helpers are covered by `node:test` unit tests under `mobile/src`. Offer dates use local calendar days, reject impossible dates, and are sent as UTC timestamps.
 - Product images are picked with `expo-image-picker` and converted to JPEG with `expo-image-manipulator` before upload, because the catalog only accepts JPEG, PNG, WebP, GIF and AVIF.
+- Checkout supports `cod` and `razorpay` payment methods. Razorpay checkout is opened in the system browser; the backend verifies the signature and updates payment status.
 
 ## 8. Testing and verification
 

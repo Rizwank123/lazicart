@@ -8,6 +8,11 @@ import (
 	"github.com/gofrs/uuid/v5"
 )
 
+const (
+	ProviderCOD      = "cod"
+	ProviderRazorpay = "razorpay"
+)
+
 type Base struct {
 	ID uuid.UUID `json:"id" db:"id"`
 }
@@ -37,6 +42,18 @@ type CreatePaymentInput struct {
 	Amount   float64   `json:"amount"`
 	Currency string    `json:"currency"`
 	Provider string    `json:"provider"`
+	// RazorpayReceipt is an optional merchant-facing receipt id for Razorpay orders.
+	RazorpayReceipt string `json:"razorpay_receipt,omitempty"`
+}
+
+// RazorpayOrder is returned to the frontend so it can open the Razorpay checkout.
+type RazorpayOrder struct {
+	ID            string  `json:"id"`
+	Amount        float64 `json:"amount"`
+	Currency      string  `json:"currency"`
+	Receipt       string  `json:"receipt,omitempty"`
+	KeyID         string  `json:"key_id"`
+	Status        string  `json:"status"`
 }
 
 type UpdatePaymentStatusInput struct {
@@ -53,6 +70,7 @@ type PaymentRepository interface {
 	Create(ctx context.Context, payment *Payment, idempotencyKey, requestHash string) (*Payment, error)
 	Get(ctx context.Context, id uuid.UUID) (*Payment, error)
 	GetByOrderID(ctx context.Context, orderID uuid.UUID) (*Payment, error)
+	GetByRazorpayOrderID(ctx context.Context, razorpayOrderID string) (*Payment, error)
 	UpdateStatus(ctx context.Context, id uuid.UUID, status string, transactionID, failureReason *string) error
 }
 
@@ -60,5 +78,14 @@ type PaymentService interface {
 	CreatePayment(in CreatePaymentInput, idempotencyKey string) (*Payment, error)
 	GetPayment(id uuid.UUID) (*Payment, error)
 	GetByOrderID(orderID uuid.UUID) (*Payment, error)
+	GetByRazorpayOrderID(razorpayOrderID string) (*Payment, error)
+	CreateRazorpayOrder(amount float64, currency, receipt string) (*RazorpayOrder, error)
+	VerifyRazorpaySignature(orderID, paymentID, signature string) bool
 	UpdateStatus(id uuid.UUID, in UpdatePaymentStatusInput) (*Payment, error)
+}
+
+// RazorpayService creates and verifies Razorpay orders in test mode.
+type RazorpayService interface {
+	CreateOrder(amount float64, currency, receipt string) (*RazorpayOrder, error)
+	VerifySignature(orderID, paymentID, signature string) bool
 }

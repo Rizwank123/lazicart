@@ -16,4 +16,8 @@ func (r *PaymentRouter) RegisterRoutes(e *echo.Echo) {
 	e.GET("/payments/:id", r.handler.Get)
 	e.GET("/payments/orders/:order_id", r.handler.GetByOrder)
 	e.PUT("/payments/:id/status", r.handler.UpdateStatus)
+	e.POST("/payments/razorpay/order", r.handler.CreateRazorpayOrder)
+	e.POST("/payments/razorpay/verify", r.handler.VerifyRazorpayPayment)
+	// Razorpay webhook (no JWT auth: calls come from Razorpay servers).
+	e.POST("/payments/webhooks/razorpay", r.handler.RazorpayWebhook)
 }

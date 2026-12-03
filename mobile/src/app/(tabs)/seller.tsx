@@ -19,7 +19,7 @@ import { useSellerMutations, useSellerOffers, useSellerProducts, useSellerProfil
 import { useAuthStore } from "@/store/auth-store";
 import type { Product } from "@/types/api";
 import { formatMoney } from "@/utils/format";
-import { localDateString, offerWindow } from "@/utils/offer-date";
+import { offerWindow } from "@/utils/offer-date";
 
 type SellerTab = "products" | "offers";
 type SellerForm = "none" | "product" | "offer";
@@ -185,8 +185,6 @@ export default function SellerDashboardScreen() {
     const source = picked.assets[0];
 
     if (Platform.OS === "web") {
-      // The browser can only upload a real File/Blob, so the picked file is
-      // used as it is instead of a React Native file descriptor.
       const pickedFile = source.file ? ((await source.file) as unknown as Blob | undefined) : undefined;
       const file = pickedFile ?? (await (await fetch(source.uri)).blob());
       return {
@@ -197,8 +195,6 @@ export default function SellerDashboardScreen() {
       };
     }
 
-    // The catalog only accepts JPEG, PNG, WebP, GIF and AVIF, so the picked
-    // asset is converted to JPEG before it is uploaded.
     const rendered = await ImageManipulator.manipulate(source.uri).renderAsync();
     const prepared = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
     return { uri: prepared.uri, name: "product-image.jpg", type: "image/jpeg" };
@@ -276,8 +272,11 @@ export default function SellerDashboardScreen() {
 
   return (
     <Screen>
-      <Text variant="display">Seller dashboard</Text>
-      <Text style={{ color: colors.muted }}>{profile.business_name}</Text>
+      <View style={styles.header}>
+        <Text variant="subtitle" style={{ color: colors.primary, fontWeight: "800" }}>
+          {profile.business_name}
+        </Text>
+      </View>
 
       <View style={styles.stats}>
         <Stat label="Products" value={products.length} />
@@ -300,7 +299,9 @@ export default function SellerDashboardScreen() {
 
       {form === "product" && (
         <Card style={styles.form}>
-          <Text variant="subtitle">Add product</Text>
+          <Text variant="subtitle" style={{ color: colors.primary, fontWeight: "800", marginBottom: 10 }}>
+            Add product
+          </Text>
           <Input label="Name" value={productName} onChangeText={setProductName} placeholder="Product name" />
           <Input
             label="Description"
@@ -313,14 +314,12 @@ export default function SellerDashboardScreen() {
           <Input label="Price" value={productPrice} onChangeText={setProductPrice} keyboardType="decimal-pad" placeholder="0.00" />
           <Input label="Currency" value={productCurrency} onChangeText={setProductCurrency} autoCapitalize="characters" />
           <Input label="Brand" value={productBrand} onChangeText={setProductBrand} placeholder="Brand" />
-          <Text variant="caption" style={{ color: colors.muted }}>Product image</Text>
+          <Text variant="caption" style={{ color: colors.muted, fontWeight: "600" }}>Product image</Text>
           <View style={styles.imageField}>
             {productImage ? (
               <Image source={{ uri: productImage.uri }} style={styles.imagePreview} contentFit="cover" />
             ) : (
-              <View style={[styles.imagePreview, styles.imagePlaceholder, { backgroundColor: colors.surfaceMuted }]}>
-                <Text variant="caption" style={{ color: colors.muted }}>No image selected</Text>
-              </View>
+              <View style={[styles.imagePreview, styles.imagePlaceholder]} />
             )}
             <View style={styles.imageActions}>
               <Button
@@ -345,8 +344,10 @@ export default function SellerDashboardScreen() {
 
       {form === "offer" && (
         <Card style={styles.form}>
-          <Text variant="subtitle">Add offer</Text>
-          <Text variant="caption" style={{ color: colors.muted }}>Product</Text>
+          <Text variant="subtitle" style={{ color: colors.primary, fontWeight: "800", marginBottom: 10 }}>
+            Add offer
+          </Text>
+          <Text variant="caption" style={{ color: colors.muted, fontWeight: "600", marginBottom: 8 }}>Product</Text>
           <View style={styles.productOptions}>
             {products.length ? (
               products.map((product) => (
@@ -357,6 +358,7 @@ export default function SellerDashboardScreen() {
                     styles.productOption,
                     {
                       backgroundColor: selectedProductID === product.id ? colors.primary : colors.surfaceMuted,
+                      borderColor: selectedProductID === product.id ? colors.primary : colors.border,
                     },
                   ]}
                 >
@@ -370,17 +372,17 @@ export default function SellerDashboardScreen() {
             )}
           </View>
           <Input label="Offer title" value={offerTitle} onChangeText={setOfferTitle} placeholder="Weekend sale" />
-          <Text variant="caption" style={{ color: colors.muted }}>Discount type</Text>
+          <Text variant="caption" style={{ color: colors.muted, fontWeight: "600", marginTop: 4 }}>Discount type</Text>
           <View style={styles.discountTypes}>
             <Pressable
               onPress={() => setDiscountType("percentage")}
-              style={[styles.discountType, { backgroundColor: discountType === "percentage" ? colors.primary : colors.surfaceMuted }]}
+              style={[styles.discountType, { backgroundColor: discountType === "percentage" ? colors.primary : colors.surfaceMuted, borderColor: discountType === "percentage" ? colors.primary : colors.border }]}
             >
               <Text variant="caption" style={{ color: discountType === "percentage" ? "#FFFFFF" : colors.text }}>Percentage</Text>
             </Pressable>
             <Pressable
               onPress={() => setDiscountType("fixed")}
-              style={[styles.discountType, { backgroundColor: discountType === "fixed" ? colors.primary : colors.surfaceMuted }]}
+              style={[styles.discountType, { backgroundColor: discountType === "fixed" ? colors.primary : colors.surfaceMuted, borderColor: discountType === "fixed" ? colors.primary : colors.border }]}
             >
               <Text variant="caption" style={{ color: discountType === "fixed" ? "#FFFFFF" : colors.text }}>Fixed amount</Text>
             </Pressable>
@@ -414,28 +416,31 @@ export default function SellerDashboardScreen() {
               const imageUrl = image?.thumbnail_url || image?.image_url;
               return (
                 <Card key={product.id} style={styles.rowCard}>
-                  <Pressable onPress={() => addProductImage(product)} style={[styles.thumb, { backgroundColor: colors.surfaceMuted }]}>
+                  <Pressable onPress={() => addProductImage(product)} style={[styles.thumbWrap, { backgroundColor: colors.surfaceMuted }]}>
                     {imageUrl ? (
                       <Image source={{ uri: imageUrl }} style={styles.thumbImage} contentFit="cover" transition={180} />
                     ) : (
-                      <Text variant="caption" style={{ color: colors.muted }}>Add</Text>
+                      <View style={styles.thumbPlaceholder} />
                     )}
                   </Pressable>
                   <View style={styles.rowBody}>
                     <Text variant="subtitle">{product.name}</Text>
-                    <Text variant="caption" style={{ color: colors.muted }}>
-                      {formatMoney(product.price, product.currency)} · {product.is_active ? "Active" : "Inactive"}
+                    <Text variant="caption" style={{ color: colors.muted, fontWeight: "600" }}>
+                      {formatMoney(product.price, product.currency)}
                     </Text>
-                    <Text variant="caption" style={{ color: colors.muted }}>
-                      {imageUrl ? "Tap the image to add another" : "Tap to add a product image"}
-                    </Text>
+                    <View style={styles.statusRow}>
+                      <Switch
+                        value={product.is_active}
+                        disabled={mutations.setProductStatus.isPending}
+                        onValueChange={(value) => toggleProduct(product, value)}
+                        trackColor={{ false: colors.border, true: colors.primary }}
+                        thumbColor={colors.primary}
+                      />
+                      <Text variant="caption" style={{ color: product.is_active ? colors.success : colors.muted, fontWeight: "700" }}>
+                        {product.is_active ? "Active" : "Inactive"}
+                      </Text>
+                    </View>
                   </View>
-                  <Switch
-                    value={product.is_active}
-                    disabled={mutations.setProductStatus.isPending}
-                    onValueChange={(value) => toggleProduct(product, value)}
-                    trackColor={{ false: colors.border, true: colors.primary }}
-                  />
                 </Card>
               );
             })}
@@ -449,30 +454,34 @@ export default function SellerDashboardScreen() {
         <ErrorState body="Seller offers could not be loaded." onRetry={offersQuery.refetch} />
       ) : offers.length ? (
         <View style={styles.list}>
-          {offers.map((offer) => (
-            <Card key={offer.id} style={styles.rowCard}>
-              <View style={styles.rowBody}>
-                <Text variant="subtitle">{offer.title}</Text>
-                <Text variant="caption" style={{ color: colors.muted }}>
-                  {offerProductName(products, offer.product_id)} ·{" "}
-                  {offer.discount_type === "percentage"
-                    ? `${offer.discount_value}%`
-                    : formatMoney(offer.discount_value, offerProductCurrency(products, offer.product_id))}{" "}
-                  off
-                </Text>
-                <Text variant="caption" style={{ color: colors.muted }}>
-                  {formatOfferWindow(offer.starts_at, offer.ends_at)} · {offer.is_active ? "Enabled" : "Disabled"}
-                </Text>
-                <Button title="Delete" variant="ghost" loading={mutations.deleteOffer.isPending} onPress={() => removeOffer(offer.id)} />
-              </View>
-              <Switch
-                value={offer.is_active}
-                disabled={mutations.setOfferStatus.isPending}
-                onValueChange={(value) => toggleOffer(offer.id, value)}
-                trackColor={{ false: colors.border, true: colors.primary }}
-              />
-            </Card>
-          ))}
+          {offers.map((offer) => {
+            const product = products.find((p) => p.id === offer.product_id);
+            return (
+              <Card key={offer.id} style={styles.rowCard}>
+                <View style={styles.rowBody}>
+                  <Text variant="subtitle">{offer.title}</Text>
+                  <Text variant="caption" style={{ color: colors.muted }}>
+                    {product ? product.name : "Unknown product"} ·{" "}
+                    {offer.discount_type === "percentage"
+                      ? `${offer.discount_value}%`
+                      : formatMoney(offer.discount_value, product?.currency ?? "INR")}{" "}
+                    off
+                  </Text>
+                  <Text variant="caption" style={{ color: colors.muted }}>
+                    {offer.is_active ? "Enabled" : "Disabled"}
+                  </Text>
+                  <Button title="Delete" variant="ghost" loading={mutations.deleteOffer.isPending} onPress={() => removeOffer(offer.id)} />
+                </View>
+                <Switch
+                  value={offer.is_active}
+                  disabled={mutations.setOfferStatus.isPending}
+                  onValueChange={(value) => toggleOffer(offer.id, value)}
+                  trackColor={{ false: colors.border, true: colors.primary }}
+                  thumbColor={colors.primary}
+                />
+              </Card>
+            );
+          })}
         </View>
       ) : (
         <EmptyState title="No offers yet" body="Create an offer to promote one of your products." />
@@ -484,9 +493,9 @@ export default function SellerDashboardScreen() {
 function Stat({ label, value }: { label: string; value: number }) {
   const { colors } = useAppTheme();
   return (
-    <Card style={[styles.stat, { borderColor: colors.border }]}>
-      <Text variant="title">{value}</Text>
-      <Text variant="caption" style={{ color: colors.muted }}>{label}</Text>
+    <Card style={styles.stat}>
+      <Text variant="title" style={{ color: colors.text }}>{value}</Text>
+      <Text variant="caption" style={{ color: colors.muted, fontWeight: "700" }}>{label}</Text>
     </Card>
   );
 }
@@ -494,23 +503,10 @@ function Stat({ label, value }: { label: string; value: number }) {
 function TabButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   const { colors } = useAppTheme();
   return (
-    <Pressable onPress={onPress} style={[styles.tabButton, active && { backgroundColor: colors.surface }]}>
-      <Text variant="label" style={{ color: active ? colors.primary : colors.muted }}>{label}</Text>
+    <Pressable onPress={onPress} style={[styles.tabButton, active && { backgroundColor: colors.surface, borderColor: colors.primary }]}>
+      <Text variant="label" style={{ color: active ? colors.primary : colors.muted, fontWeight: "800" }}>{label}</Text>
     </Pressable>
   );
-}
-
-function offerProductName(products: Product[], productID: string) {
-  return products.find((product) => product.id === productID)?.name ?? "Unknown product";
-}
-
-function offerProductCurrency(products: Product[], productID: string) {
-  return products.find((product) => product.id === productID)?.currency ?? "INR";
-}
-
-function formatOfferWindow(startsAt: string, endsAt: string) {
-  const format = (value: string) => new Date(value).toLocaleDateString();
-  return `${format(startsAt)} – ${format(endsAt)}`;
 }
 
 function today() {
@@ -523,25 +519,43 @@ function todayAfterDays(days: number) {
   return localDateString(date);
 }
 
+function localDateString(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 const styles = StyleSheet.create({
-  stats: { flexDirection: "row", gap: 10, marginTop: 18 },
-  stat: { flex: 1, alignItems: "center", gap: 2 },
-  tabs: { flexDirection: "row", padding: 4, borderRadius: 10, marginTop: 18 },
-  tabButton: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 8 },
-  addButton: { marginTop: 14 },
-  form: { gap: 12, marginTop: 18 },
+  header: { marginBottom: 16 },
+  stats: { flexDirection: "row", gap: 10, marginBottom: 16 },
+  stat: { flex: 1, alignItems: "center", paddingVertical: 14, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: "#E0E0E0" },
+  tabs: { flexDirection: "row", paddingHorizontal: 10, marginBottom: 14 },
+  tabButton: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E0E0E0",
+    marginHorizontal: 4,
+  },
+  addButton: { marginBottom: 14 },
+  form: { padding: 16, gap: 12 },
   multiline: { minHeight: 88, textAlignVertical: "top" },
-  productOptions: { gap: 8 },
-  productOption: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8 },
-  discountTypes: { flexDirection: "row", gap: 8 },
-  discountType: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 8 },
-  list: { gap: 10, marginTop: 14 },
-  rowCard: { flexDirection: "row", alignItems: "center", gap: 12 },
-  thumb: { width: 56, height: 56, borderRadius: 8, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  thumbImage: { width: "100%", height: "100%" },
-  imageField: { flexDirection: "row", alignItems: "center", gap: 12 },
-  imagePreview: { width: 96, height: 96, borderRadius: 8 },
-  imagePlaceholder: { alignItems: "center", justifyContent: "center" },
+  imageField: { flexDirection: "row", alignItems: "center", gap: 10 },
+  imagePreview: { width: 96, height: 96, borderRadius: 10, overflow: "hidden" },
+  imagePlaceholder: { backgroundColor: "#F5F5F5", width: "100%", height: "100%" },
   imageActions: { flex: 1, gap: 8 },
+  productOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  productOption: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
+  discountTypes: { flexDirection: "row", gap: 8 },
+  discountType: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
+  list: { gap: 10 },
+  rowCard: { flexDirection: "row", alignItems: "center", gap: 10 },
+  thumbWrap: { width: 88, height: 88, borderRadius: 10, alignItems: "center", justifyContent: "center", overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
+  thumbImage: { width: "100%", height: "100%" },
+  thumbPlaceholder: { width: "100%", height: "100%", backgroundColor: "#E0E0E0" },
   rowBody: { flex: 1, gap: 4 },
+  statusRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 });

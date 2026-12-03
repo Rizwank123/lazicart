@@ -1,11 +1,10 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
-import { Search, SlidersHorizontal } from "lucide-react-native";
+import { SlidersHorizontal } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, RefreshControl, StyleSheet, TextInput, View } from "react-native";
 
 import { ProductCard } from "@/components/product/product-card";
-import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state-view";
 import { Text } from "@/components/ui/text";
 import { useAppTheme } from "@/hooks/use-app-theme";
@@ -18,9 +17,6 @@ export default function HomeScreen() {
   const products = flattenProducts(data?.pages);
   const needle = search.trim().toLowerCase();
 
-  // The catalog service has no search endpoint, so the remaining pages are
-  // loaded while a search is active. Otherwise a match on a later page would
-  // be reported as missing.
   useEffect(() => {
     if (!needle) return;
     if (hasNextPage && !isFetchingNextPage) fetchNextPage();
@@ -40,20 +36,23 @@ export default function HomeScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <Text variant="display">LahziCart</Text>
-        <Text style={{ color: colors.muted }}>Fresh finds from your backend catalog.</Text>
+        <Text variant="subtitle" style={{ color: colors.primary, fontWeight: "800", letterSpacing: 1 }}>
+          LahziCart
+        </Text>
       </View>
-      <Card style={styles.search}>
-        <Search color={colors.muted} size={20} />
+      <View style={styles.searchWrap}>
         <TextInput
           value={search}
           onChangeText={setSearch}
           placeholder="Search products, brands"
           placeholderTextColor={colors.muted}
-          style={[styles.searchInput, { color: colors.text }]}
+          style={[
+            styles.searchInput,
+            { backgroundColor: colors.surface, borderColor: "#E0E0E0", color: colors.text },
+          ]}
         />
-        <SlidersHorizontal color={colors.primary} size={20} />
-      </Card>
+        <SlidersHorizontal color={colors.primary} size={22} />
+      </View>
       {brands.length > 0 && (
         <View style={styles.chips}>
           {brands.map((brand) => (
@@ -87,11 +86,20 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: 58 },
-  header: { paddingHorizontal: 20, gap: 4 },
-  search: { margin: 20, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
-  searchInput: { flex: 1, fontSize: 15, fontWeight: "600" },
+  container: { flex: 1, paddingTop: 56 },
+  header: { paddingHorizontal: 20, marginBottom: 14 },
+  searchWrap: { marginHorizontal: 20, marginBottom: 12 },
+  searchInput: {
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E0E0E0",
+    paddingHorizontal: 14,
+    fontSize: 15,
+    fontWeight: "600",
+  },
   chips: { flexDirection: "row", gap: 8, paddingHorizontal: 20, paddingBottom: 12, flexWrap: "wrap" },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999 },
-  list: { paddingHorizontal: 14, paddingBottom: 24 },
+  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 },
+  list: { paddingHorizontal: 14, paddingBottom: 80 },
 });

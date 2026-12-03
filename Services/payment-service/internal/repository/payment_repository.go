@@ -102,6 +102,18 @@ func (r *pgxPaymentRepository) GetByOrderID(ctx context.Context, orderID uuid.UU
 	return &payment, err
 }
 
+func (r *pgxPaymentRepository) GetByRazorpayOrderID(ctx context.Context, razorpayOrderID string) (*models.Payment, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rows, err := r.db.Query(ctx, `SELECT id, order_id, user_id, amount, currency, provider, status, transaction_id, failure_reason, created_at, updated_at, deleted_at FROM payments WHERE transaction_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, razorpayOrderID)
+	if err != nil {
+		return nil, err
+	}
+	payment, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByNameLax[models.Payment])
+	return &payment, err
+}
+
 func (r *pgxPaymentRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status string, transactionID, failureReason *string) error {
 	if ctx == nil {
 		ctx = context.Background()

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Rizwank123/LahziCart/payment-service/internal/config"
 	"github.com/Rizwank123/LahziCart/payment-service/internal/models"
 	"github.com/Rizwank123/LahziCart/shared/events"
 	kafkabroker "github.com/Rizwank123/LahziCart/shared/messaging/kafkaBroker"
@@ -16,13 +17,15 @@ import (
 )
 
 type PaymentServiceImpl struct {
-	repo   models.PaymentRepository
-	kafka  *kafkabroker.Producer
-	logger *zap.Logger
+	repo      models.PaymentRepository
+	razorpay  models.RazorpayService
+	kafka     *kafkabroker.Producer
+	logger    *zap.Logger
+	cfg       *config.PaymentConfig
 }
 
-func NewPaymentService(repo models.PaymentRepository, kafka *kafkabroker.Producer, logger *zap.Logger) models.PaymentService {
-	return &PaymentServiceImpl{repo: repo, kafka: kafka, logger: logger}
+func NewPaymentService(repo models.PaymentRepository, razorpay models.RazorpayService, kafka *kafkabroker.Producer, cfg *config.PaymentConfig, logger *zap.Logger) models.PaymentService {
+	return &PaymentServiceImpl{repo: repo, razorpay: razorpay, kafka: kafka, cfg: cfg, logger: logger}
 }
 
 func (s *PaymentServiceImpl) CreatePayment(in models.CreatePaymentInput, idempotencyKey string) (*models.Payment, error) {
@@ -32,10 +35,39 @@ func (s *PaymentServiceImpl) CreatePayment(in models.CreatePaymentInput, idempot
 	if in.Currency == "" {
 		in.Currency = "INR"
 	}
-	payment := &models.Payment{OrderID: in.OrderID, UserID: in.UserID, Amount: in.Amount, Currency: in.Currency, Provider: in.Provider, Status: "pending"}
-	if payment.Provider == "" {
-		payment.Provider = "manual"
+	if in.Provider == "" {
+		in.Provider = models.ProviderCOD
 	}
+	switch in.Provider {
+	case models.ProviderCOD:
+		// Cash on Delivery: payment is collected at delivery time.
+	case models.ProviderRazorpay:
+		// Razorpay: create an order first so the frontend can open checkout.
+		order, err := s.razorpay.CreateOrder(in.Amount, in.Currency, in.RazorpayReceipt)
+		if err != nil {
+			return nil, fmt.Errorf("razorpay order creation failed: %w", err)
+		}
+		transactionID := order.ID
+		payment := &models.Payment{
+			OrderID:       in.OrderID,
+			UserID:        in.UserID,
+			Amount:        in.Amount,
+			Currency:      in.Currency,
+			Provider:      in.Provider,
+			Status:        "pending",
+			TransactionID: &transactionID,
+		}
+		created, err := s.repo.Create(context.Background(), payment, idempotencyKey, "")
+		if err != nil {
+			return nil, err
+		}
+		// Attach Razorpay order metadata so the frontend can init checkout.
+		created.TransactionID = &transactionID
+		return created, nil
+	default:
+		return nil, errors.New("unsupported payment provider: " + in.Provider)
+	}
+
 	requestHash := ""
 	if idempotencyKey != "" {
 		requestData, err := json.Marshal(in)
@@ -44,6 +76,7 @@ func (s *PaymentServiceImpl) CreatePayment(in models.CreatePaymentInput, idempot
 		}
 		requestHash = fmt.Sprintf("%x", sha256.Sum256(requestData))
 	}
+	payment := &models.Payment{OrderID: in.OrderID, UserID: in.UserID, Amount: in.Amount, Currency: in.Currency, Provider: in.Provider, Status: "pending"}
 	created, err := s.repo.Create(context.Background(), payment, idempotencyKey, requestHash)
 	if err != nil {
 		return nil, err
@@ -57,6 +90,24 @@ func (s *PaymentServiceImpl) GetPayment(id uuid.UUID) (*models.Payment, error) {
 
 func (s *PaymentServiceImpl) GetByOrderID(orderID uuid.UUID) (*models.Payment, error) {
 	return s.repo.GetByOrderID(context.Background(), orderID)
+}
+
+func (s *PaymentServiceImpl) GetByRazorpayOrderID(razorpayOrderID string) (*models.Payment, error) {
+	return s.repo.GetByRazorpayOrderID(context.Background(), razorpayOrderID)
+}
+
+func (s *PaymentServiceImpl) CreateRazorpayOrder(amount float64, currency, receipt string) (*models.RazorpayOrder, error) {
+	if amount <= 0 {
+		return nil, errors.New("amount must be positive")
+	}
+	if currency == "" {
+		currency = "INR"
+	}
+	return s.razorpay.CreateOrder(amount, currency, receipt)
+}
+
+func (s *PaymentServiceImpl) VerifyRazorpaySignature(orderID, paymentID, signature string) bool {
+	return s.razorpay.VerifySignature(orderID, paymentID, signature)
 }
 
 func (s *PaymentServiceImpl) UpdateStatus(id uuid.UUID, in models.UpdatePaymentStatusInput) (*models.Payment, error) {

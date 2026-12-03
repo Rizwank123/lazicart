@@ -14,6 +14,7 @@ import type {
   Product,
   ProductImage,
   ProductOffer,
+  RazorpayOrder,
   RegisterPayload,
   Review,
   Seller,
@@ -158,11 +159,15 @@ export const orderApi = {
 };
 
 export const paymentApi = {
-  create: (payload: { order_id: UUID; user_id: UUID; amount: number; currency: string; provider: string }, idempotencyKey?: string) =>
+  create: (payload: { order_id: UUID; user_id: UUID; amount: number; currency: string; provider: string; razorpay_receipt?: string }, idempotencyKey?: string) =>
     unwrap<Payment>(
       api.post<ApiResponse<Payment>>("/api/payments", payload, idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined),
     ),
   byOrder: (orderId: UUID) => unwrap<Payment>(api.get<ApiResponse<Payment>>(`/api/payments/orders/${orderId}`)),
+  createRazorpayOrder: (payload: { order_id: UUID; amount: number; currency: string; razorpay_receipt?: string }) =>
+    unwrap<RazorpayOrder>(api.post<ApiResponse<RazorpayOrder>>("/api/payments/razorpay/order", payload)),
+  verifyRazorpayPayment: (payload: { order_id: string; payment_id: string; signature: string }) =>
+    unwrap<{ success: boolean }>(api.post<ApiResponse<{ success: boolean }>>("/api/payments/razorpay/verify", payload)),
 };
 
 export const notificationApi = {

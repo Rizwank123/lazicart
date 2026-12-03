@@ -45,8 +45,9 @@ func main() {
 		}
 	}()
 	repo := repository.NewPaymentRepository(pool)
-	svc := service.NewPaymentService(repo, kafkaProducer, logger)
-	r := router.NewPaymentRouter(handler.NewPaymentHandler(svc))
+	razorpay := service.NewRazorpayService(cfg, logger)
+	svc := service.NewPaymentService(repo, razorpay, kafkaProducer, cfg, logger)
+	r := router.NewPaymentRouter(handler.NewPaymentHandler(svc, cfg.RazorpayKeySecret, logger))
 	e := echo.New()
 	e.Use(observability.TracingMiddleware("payment-service"))
 	e.Use(sharedmw.NewRecoveryMiddleware(logger).Recover)

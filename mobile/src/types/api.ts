@@ -190,6 +190,15 @@ export type Payment = BaseEntity & {
   failure_reason?: string | null;
 };
 
+export type RazorpayOrder = {
+  id: string;
+  amount: number;
+  currency: string;
+  receipt?: string;
+  key_id: string;
+  status: string;
+};
+
 export type Notification = BaseEntity & {
   user_id?: UUID | null;
   channel: string;

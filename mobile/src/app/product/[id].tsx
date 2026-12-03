@@ -34,11 +34,11 @@ export default function ProductDetailsScreen() {
   if (isError || !product) return <ErrorState body="Product details are unavailable." onRetry={refetch} />;
 
   const image = product.images?.[0]?.image_url || product.images?.[0]?.thumbnail_url;
-  // A review that is still pending moderation is not public.
   const reviews = visibleReviews(product.review);
   const average = averageRating(product.review);
   const salePrice = product.sale_price ?? product.price;
   const hasDiscount = salePrice < product.price;
+  const discountPercent = hasDiscount ? Math.round(((product.price - salePrice) / product.price) * 100) : 0;
 
   async function addToCart(target: Product) {
     setAddError(null);
@@ -57,38 +57,72 @@ export default function ProductDetailsScreen() {
   return (
     <Screen>
       <View style={styles.media}>
-        {image ? <Image source={{ uri: image }} style={styles.image} contentFit="cover" /> : <Text>No image</Text>}
-        <Pressable onPress={() => toggle(product.id)} style={[styles.wish, { backgroundColor: colors.surface }]}>
-          <Heart color={wished ? colors.danger : colors.muted} fill={wished ? colors.danger : "transparent"} />
+        {image ? (
+          <Image source={{ uri: image }} style={styles.image} contentFit="cover" />
+        ) : (
+          <View style={styles.imagePlaceholder} />
+        )}
+        {discountPercent > 0 && (
+          <View style={styles.discountBadge}>
+            <Text variant="caption" style={{ color: "#FFFFFF", fontWeight: "800" }}>
+              {discountPercent}% off
+            </Text>
+          </View>
+        )}
+        <Pressable onPress={() => toggle(product.id)} style={styles.wish}>
+          <Heart size={20} color={wished ? colors.danger : colors.muted} fill={wished ? colors.danger : "transparent"} />
         </Pressable>
       </View>
-      <View style={styles.titleRow}>
+      <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text variant="display">{product.name}</Text>
-          <Text style={{ color: colors.muted }}>{product.brand || "LahziCart"} · {product.currency}</Text>
-        </View>
-        <View style={styles.rating}>
-          <Star color={colors.accent} fill={colors.accent} size={18} />
-          <Text variant="label">{average ? average.toFixed(1) : "New"}</Text>
-        </View>
-      </View>
-      <View style={styles.priceRow}>
-        {hasDiscount && (
-          <Text style={{ color: colors.muted, textDecorationLine: "line-through" }}>
-            {formatMoney(product.price, product.currency)}
+          <Text variant="subtitle" style={{ color: colors.primary, fontWeight: "800", marginBottom: 2 }}>
+            {product.brand || "LahziCart"}
           </Text>
-        )}
-        <Text variant="title" style={{ color: colors.primary }}>{formatMoney(salePrice, product.currency)}</Text>
+          <Text variant="display">{product.name}</Text>
+          <View style={styles.ratingRow}>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <Star key={star} size={14} color={star <= (average || 0) ? colors.accent : "#E0E0E0"} fill={star <= (average || 0) ? colors.accent : "transparent"} />
+            ))}
+            <Text variant="caption" style={{ color: colors.muted, marginLeft: 6 }}>
+              {average ? average.toFixed(1) : "New"} · {product.review?.length ?? 0} ratings
+            </Text>
+          </View>
+        </View>
+        <View style={styles.priceBox}>
+          {hasDiscount && (
+            <Text variant="caption" style={{ color: colors.muted, textDecorationLine: "line-through", marginBottom: 2 }}>
+              {formatMoney(product.price, product.currency)}
+            </Text>
+          )}
+          <Text variant="title" style={{ color: colors.primary, fontWeight: "800" }}>
+            {formatMoney(salePrice, product.currency)}
+          </Text>
+          {hasDiscount && (
+            <Text variant="caption" style={{ color: "#1EB734", fontWeight: "800", marginTop: 2 }}>
+              You save ₹{product.price - salePrice} ({discountPercent}% off)
+            </Text>
+          )}
+          <Text variant="caption" style={{ color: colors.muted, marginTop: 6 }}>
+            Delivery by tomorrow
+          </Text>
+        </View>
       </View>
       {!!product.active_offer && (
-        <Text variant="caption" style={{ color: colors.danger }}>
-          {product.active_offer.title} is active
-        </Text>
+        <View style={styles.offerTag}>
+          <Text variant="caption" style={{ color: colors.danger, fontWeight: "800" }}>
+            {product.active_offer.title} is active
+          </Text>
+        </View>
       )}
-      {!!product.description && <Text style={{ color: colors.muted }}>{product.description}</Text>}
+      {!!product.description && (
+        <View style={styles.section}>
+          <Text variant="subtitle">About this product</Text>
+          <Text style={{ color: colors.muted }}>{product.description}</Text>
+        </View>
+      )}
       {Object.keys(product.attributes ?? {}).length > 0 && (
-        <Card style={styles.attributes}>
-          <Text variant="subtitle">Details</Text>
+        <Card style={styles.attributesCard}>
+          <Text variant="subtitle">Product details</Text>
           {Object.entries(product.attributes).map(([key, value]) => (
             <View key={key} style={styles.attrRow}>
               <Text style={{ color: colors.muted }}>{key}</Text>
@@ -100,7 +134,7 @@ export default function ProductDetailsScreen() {
       <Button
         title={
           !isSignedIn
-            ? "Sign in to add"
+            ? "Sign in to buy"
             : userId
               ? "Add to cart"
               : userResolved
@@ -117,28 +151,61 @@ export default function ProductDetailsScreen() {
       />
       {!!addError && <Text variant="caption" style={{ color: colors.danger }}>{addError}</Text>}
       <Button title="Go to cart" variant="secondary" onPress={() => router.push("/(tabs)/cart")} />
-      <View style={styles.reviews}>
-        <Text variant="subtitle">Reviews</Text>
-        {reviews.length ? reviews.slice(0, 5).map((review) => (
-          <Card key={review.id} style={styles.review}>
-            <Text variant="label">{review.rating}/5</Text>
-            <Text style={{ color: colors.muted }}>{review.comment || "No comment"}</Text>
-          </Card>
-        )) : <Text style={{ color: colors.muted }}>No reviews yet.</Text>}
+      <View style={styles.section}>
+        <Text variant="subtitle">Customer reviews</Text>
+        {reviews.length ? (
+          reviews.slice(0, 5).map((review) => (
+            <Card key={review.id} style={styles.reviewCard}>
+              <View style={styles.reviewHeader}>
+                <Text variant="label">{review.rating}/5</Text>
+                <Text style={{ color: colors.muted }}>{review.rating >= 4 ? "Great" : review.rating >= 3 ? "Good" : "Average"}</Text>
+              </View>
+              <Text style={{ color: colors.muted }}>{review.comment || "No comment"}</Text>
+            </Card>
+          ))
+        ) : (
+          <Text style={{ color: colors.muted }}>No reviews yet.</Text>
+        )}
       </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  media: { height: 320, borderRadius: 8, overflow: "hidden", alignItems: "center", justifyContent: "center", marginBottom: 18 },
+  media: { height: 360, borderRadius: 12, overflow: "hidden", alignItems: "center", justifyContent: "center", marginBottom: 16, backgroundColor: "#F5F5F5" },
   image: { width: "100%", height: "100%" },
-  wish: { position: "absolute", top: 12, right: 12, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  titleRow: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  rating: { flexDirection: "row", alignItems: "center", gap: 4 },
-  priceRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 },
-  attributes: { gap: 10, marginTop: 10 },
-  attrRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  reviews: { gap: 10, marginTop: 12 },
-  review: { gap: 4 },
+  imagePlaceholder: { width: "100%", height: "100%", backgroundColor: "#F5F5F5" },
+  discountBadge: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    backgroundColor: "#1EB734",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    zIndex: 2,
+  },
+  wish: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E0E0E0",
+    zIndex: 2,
+  },
+  headerRow: { flexDirection: "row", gap: 12, marginBottom: 12 },
+  ratingRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  priceBox: { flex: 1, alignItems: "flex-end", gap: 2 },
+  offerTag: { marginHorizontal: 20, marginBottom: 10, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: "#FFF4E6", borderRadius: 8 },
+  section: { marginHorizontal: 20, marginBottom: 12 },
+  attributesCard: { marginHorizontal: 20, marginBottom: 12 },
+  attrRow: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingVertical: 4 },
+  reviewCard: { gap: 4, marginBottom: 10 },
+  reviewHeader: { flexDirection: "row", justifyContent: "space-between", marginBottom: 4 },
 });

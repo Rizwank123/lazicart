@@ -97,6 +97,9 @@ func Register(e *echo.Echo, cfg *config.ApiGateWayConfig, sessions middleware.Se
 	orderGroup.Any("", orderProxy)
 	orderGroup.Any("/*", orderProxy)
 
+	// Razorpay webhook (no JWT: calls come from Razorpay servers).
+	e.POST("/api/payments/webhooks/razorpay", paymentProxy)
+
 	paymentGroup := protected(e.Group("/api/payments"))
 	paymentGroup.Any("", paymentProxy)
 	paymentGroup.Any("/*", paymentProxy)

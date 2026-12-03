@@ -21,7 +21,7 @@ Last updated: 2026-11-29
 - [~] Inventory: stock, adjustments, reservations, release, and commit. Expiry, idempotency, and Saga integration remain.
 - [~] Cart: carts and cart items. Catalog price validation and checkout integration remain.
 - [~] Order: order/item persistence, status, cancellation, and events. Client prices and distributed coordination remain.
-- [~] Payment: payment records and status events. Provider integration, webhooks, authorization, capture, void, and refunds remain.
+- [~] Payment: payment records and status events. COD and Razorpay test providers implemented with Razorpay webhook (HMAC verification). Capture, void, refunds remain.
 - [~] Notification: notification persistence and order/payment consumers. Providers, preferences, device tokens, and idempotency remain.
 - [~] Delivery: shipment persistence and status APIs. Carrier integration and event-driven creation remain.
 - [~] Gateway: routes, JWT protection, trusted identity/role propagation, role-protected seller routes, and product/media mutations. Production-only service networking and broader authorization hardening remain.
@@ -156,6 +156,7 @@ Enabled offers may have overlapping windows. The effective offer is the enabled 
 - Extracted the mobile offer-date helpers into `mobile/src/utils/offer-date.ts` and added `node:test` coverage for malformed dates, impossible calendar dates, leap days, local-day to UTC conversion, and reversed offer windows.
 - Added `scripts/seed-seller-demo.sh` to create seller accounts, seller profiles, products, product images and offers through the gateway; `--list` re-prints the last seeded data. Credentials are written to the git-ignored `scripts/seed-output.json`.
 - Added mobile product image upload: `productApi.uploadImage` posts multipart data to `POST /api/products/{id}/images`, the seller dashboard picks a photo with `expo-image-picker`, converts it to JPEG with `expo-image-manipulator` and shows the primary image thumbnail next to each product.
+- Refreshed the mobile UI to a Flipkart-style look: Flipkart blue primary (`#2874F0`), product cards with discount badges / strikethrough MRP + selling price / star ratings, search bar + brand chips on home, and a cleaner seller dashboard with pill tabs and stat chips.
 
 ### 2026-11-25
 
@@ -191,6 +192,17 @@ Enabled offers may have overlapping windows. The effective offer is the enabled 
 - Verification: all eight service modules passed `go test ./...`; the earlier user-service initialization-order issue was corrected. Kafka producer/consumer span links remain.
 - Added W3C trace-context injection to the shared Kafka producer and extraction plus consumer spans to the shared Kafka consumer. Kafka retry handler execution now runs under the extracted trace context.
 - Verification: `go test ./...` passes in `shared` and `Services/order-service`; end-to-end collector verification remains.
+
+### 2026-12-03
+
+- Added COD (Cash on Delivery) payment provider to `Services/payment-service`: payments created with provider `cod` and status `pending`, collected at delivery time.
+- Added Razorpay test provider to `Services/payment-service`: `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` config, `POST /api/payments` with `provider: razorpay` creates a Razorpay order and returns checkout details to the frontend.
+- Added Razorpay webhook endpoint `POST /api/payments/webhooks/razorpay` with HMAC-SHA256 signature verification; updates payment status to `succeeded`/`failed` on `payment.captured` / `payment.failed` events.
+- Added `GetByRazorpayOrderID` repository and service methods to look up payments by Razorpay order id.
+- Added `CreateRazorpayOrder` and `VerifyRazorpayPayment` endpoints for frontend checkout integration.
+- Added unprotected webhook route in API Gateway so Razorpay callbacks bypass JWT auth.
+- Updated mobile checkout UI with payment method selection (COD / Razorpay), Razorpay order creation, and browser-based Razorpay checkout flow.
+- Verification: `go build`, `go vet`, `go test` pass for payment-service and api-gateway; mobile typecheck/lint/tests pass.
 
 ## Update Rules
 

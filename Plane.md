@@ -195,8 +195,8 @@ Acceptance: no overselling, same result for repeated idempotency keys, inventory
 
 Priority: P1
 
-- [ ] Add provider adapter and sandbox provider.
-- [ ] Add signed, replay-protected payment webhooks.
+- [~] Add provider adapter and sandbox provider. Razorpay test provider and COD are implemented.
+- [~] Add signed, replay-protected payment webhooks. Razorpay webhook endpoint with HMAC signature verification is implemented.
 - [ ] Add payment attempt history.
 - [ ] Add refunds and partial refunds.
 - [ ] Add cancellation windows and returns.
